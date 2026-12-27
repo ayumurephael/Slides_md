@@ -1,169 +1,77 @@
-import html2canvas from "html2canvas";
-import {
-  getRenderScale,
-  getRenderQuality,
-  HTML2CANVAS_OPTIONS,
-  canvasToBase64Raw,
-  pixelsToPoints,
-  autoCropCanvas,
-} from "./render-config";
+import { type Media, renderCache } from "./media";
+import { parseSvg } from "./svg-media";
 
-export interface TikZRenderResult {
-  base64: string; // raw base64 (no data URL prefix)
-  widthPt: number;
-  heightPt: number;
-}
-
-const TIKZJAX_TIMEOUT = 45000;
-const cache = new Map<string, TikZRenderResult>();
+const TIMEOUT_MS = 45_000;
 
 /**
- * Render TikZ code to a PNG image.
- *
- * Strategy: compile TikZ → SVG inside a hidden iframe where tikzjax
- * is loaded fresh and processes the element on its initial scan.
- * Then rasterise the SVG → PNG via html2canvas in the main document.
+ * TikZJax scans at page load. Each job runs in a fresh opaque origin with no
+ * access to Office, the parent DOM or local storage. Install the source as
+ * textContent so TeX comparisons, alignment markers and arrows survive intact.
  */
-export async function renderTikZ(code: string): Promise<TikZRenderResult> {
-  const cached = cache.get(code);
-  if (cached) return cached;
-
-  let tikzCode = code.trim();
-  if (!tikzCode.includes("\\begin{tikzpicture}")) {
-    tikzCode = `\\begin{tikzpicture}\n${tikzCode}\n\\end{tikzpicture}`;
-  }
-
-  const svg = await compileTikZToSVG(tikzCode);
-  const result = await svgToPng(svg);
-  cache.set(code, result);
-  return result;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Compile TikZ → SVG via iframe-isolated tikzjax                    */
-/* ------------------------------------------------------------------ */
-
-/**
- * tikzjax only processes <script type="text/tikz"> elements that exist
- * when it first loads.  To render on-demand we spin up a hidden iframe
- * whose HTML already contains both the TikZ source and the tikzjax
- * <script> tag, so tikzjax's initial scan picks it up every time.
- */
-async function compileTikZToSVG(tikzCode: string): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const iframe = document.createElement("iframe");
-    iframe.style.cssText = "position:absolute;left:-9999px;top:0;width:800px;height:600px;border:none;";
-    iframe.sandbox = "allow-scripts allow-same-origin";
-    document.body.appendChild(iframe);
-
-    let settled = false;
-    let onMessage: ((ev: MessageEvent) => void) | null = null;
-
-    const cleanup = () => {
-      if (onMessage) {
-        window.removeEventListener("message", onMessage);
-        onMessage = null;
-      }
-      if (iframe.parentNode) document.body.removeChild(iframe);
-    };
-
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        cleanup();
-        reject(new Error("TikZ 渲染超时（tikzjax 未能在规定时间内完成编译）"));
-      }
-    }, TIKZJAX_TIMEOUT);
-
-    // Listen for the iframe to post the SVG back
-    onMessage = (ev: MessageEvent) => {
-      if (ev.source !== iframe.contentWindow) return;
-      const data = ev.data;
-      if (data?.type === "tikz-svg" && !settled) {
-        settled = true;
-        clearTimeout(timer);
-        cleanup();
-        resolve(data.svg as string);
-      } else if (data?.type === "tikz-error" && !settled) {
-        settled = true;
-        clearTimeout(timer);
-        cleanup();
-        reject(new Error(data.message || "TikZ 编译失败"));
-      }
-    };
-    window.addEventListener("message", onMessage);
-
-    // Escape the TikZ code for safe embedding in HTML
-    const escaped = tikzCode
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
-
-    // Write the iframe document — tikzjax loads AFTER the tikz script
-    // element exists, so its initial scan will find and process it.
-    const html = `<!DOCTYPE html>
-<html><head>
+function frameDocument(code: string): string {
+  const source = JSON.stringify(code).replace(/</g, "\\u003c");
+  const target = JSON.stringify(window.location.origin);
+  return `<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://tikzjax.com; style-src 'unsafe-inline' https://tikzjax.com; connect-src https://tikzjax.com https://s3.us-east-2.amazonaws.com/tikzjax.com/; font-src data: https://tikzjax.com;">
 <link rel="stylesheet" href="https://tikzjax.com/v1/fonts.css">
-</head><body>
-<script type="text/tikz">${escaped}</script>
-<script src="https://tikzjax.com/v1/tikzjax.js"><\/script>
+<body>
+<script type="text/tikz" id="source"></script>
 <script>
-// Poll for the SVG that tikzjax creates
-var attempts = 0;
-var poll = setInterval(function() {
-  var svg = document.querySelector("svg");
-  if (svg) {
-    clearInterval(poll);
-    parent.postMessage({ type: "tikz-svg", svg: svg.outerHTML }, "*");
-  } else if (++attempts > 300) {
-    clearInterval(poll);
-    parent.postMessage({ type: "tikz-error", message: "SVG not produced" }, "*");
-  }
-}, 150);
-<\/script>
-</body></html>`;
+  document.getElementById("source").textContent = ${source};
+  const notify = svg => parent.postMessage({ type: "tikz-result", svg }, ${target});
+  window.addEventListener("unhandledrejection", () => notify(null));
+  window.addEventListener("error", () => notify(null));
+  const observer = new MutationObserver(() => {
+    const svg = document.querySelector("svg");
+    if (svg && svg.childElementCount) {
+      observer.disconnect();
+      notify(svg.outerHTML);
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+</script>
+<script src="https://tikzjax.com/v1/tikzjax.js" onerror="notify(null)"></script>`;
+}
 
-    const doc = iframe.contentDocument;
-    if (doc) {
-      doc.open();
-      doc.write(html);
-      doc.close();
-    } else {
-      // Fallback: use srcdoc
-      iframe.srcdoc = html;
+function compile(code: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.referrerPolicy = "no-referrer";
+    frame.style.cssText = "position:absolute;left:-9999px;top:0;width:800px;height:600px;border:none";
+    frame.setAttribute("aria-hidden", "true");
+    const timer = setTimeout(() => finish(new Error("TikZ 编译超时")), TIMEOUT_MS);
+    function finish(result: Error | string): void {
+      clearTimeout(timer);
+      window.removeEventListener("message", receive);
+      frame.remove();
+      if (result instanceof Error) reject(result);
+      else resolve(result);
+    }
+    function receive(event: MessageEvent): void {
+      if (event.source !== frame.contentWindow || event.origin !== "null" || event.data?.type !== "tikz-result") return;
+      const svg = event.data.svg;
+      finish(typeof svg === "string" ? svg : new Error("TikZ 编译失败，请检查网络或绘图语法"));
+    }
+    window.addEventListener("message", receive);
+    try {
+      frame.srcdoc = frameDocument(code);
+      document.body.appendChild(frame);
+    } catch {
+      finish(new Error("无法启动 TikZ 编译器"));
     }
   });
 }
 
-/* ------------------------------------------------------------------ */
-/*  SVG → PNG rasterisation                                           */
-/* ------------------------------------------------------------------ */
-
-async function svgToPng(svgString: string): Promise<TikZRenderResult> {
-  const scale = getRenderScale();
-  const quality = getRenderQuality();
-
-  const container = document.createElement("div");
-  container.style.cssText = "position:absolute;left:-9999px;top:0;background:white;padding:8px;";
-  container.innerHTML = svgString;
-  document.body.appendChild(container);
-
-  try {
-    const canvas = await html2canvas(container, {
-      ...HTML2CANVAS_OPTIONS,
-      scale,
-    });
-    const croppedCanvas = autoCropCanvas(canvas);
-    const raw = canvasToBase64Raw(croppedCanvas, quality);
-    const widthPt = pixelsToPoints(croppedCanvas.width, scale);
-    const heightPt = pixelsToPoints(croppedCanvas.height, scale);
-
-    return { base64: raw, widthPt, heightPt };
-  } finally {
-    document.body.removeChild(container);
-  }
-}
-
-export function clearTikZCache(): void {
-  cache.clear();
+export async function renderTikZ(source: string): Promise<Media> {
+  const code = source.trim();
+  if (!code || code.length > 32_768) throw new Error("TikZ 源码为空或过长");
+  const key = "tikz:" + code;
+  const cached = renderCache.get(key);
+  if (cached) return cached;
+  const wrapped = code.includes("\\begin{tikzpicture}") ? code : `\\begin{tikzpicture}\n${code}\n\\end{tikzpicture}`;
+  const media = parseSvg(await compile(wrapped));
+  renderCache.set(key, media);
+  return media;
 }

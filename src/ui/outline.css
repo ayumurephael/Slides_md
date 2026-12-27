@@ -1,0 +1,17 @@
+#outline-dialog { width: min(590px, calc(100vw - 20px)); }
+#outline-dialog input {
+  background: var(--wash); border: 1px solid var(--line); border-radius: 8px;
+  width: 100%; padding: 9px 12px; font: 14px var(--serif);
+}
+#outline-dialog ol { list-style: none; padding: 0; margin: 12px 0; overflow-y: auto; max-height: 53vh; }
+#outline-dialog li { display: flex; align-items: center; flex-wrap: wrap; padding-block: 6px; border-bottom: 1px solid var(--line); }
+#outline-dialog li[hidden] { display: none; }
+#outline-dialog li[aria-current] { background: var(--tint); border-radius: 8px; }
+#outline-dialog li button { padding: 4px 8px; }
+#outline-dialog li [data-page] { flex: 1; justify-content: start; font-size: 15px; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+#outline-dialog li [data-page]::before { content: attr(data-page); font: italic 17px var(--serif); margin-right: 6px; color: var(--accent); }
+#outline-dialog li .outline-sub { width: 100%; padding-left: 44px; justify-content: start; color: var(--subtle); text-align: left; overflow-wrap: anywhere; }
+@media (max-width: 349px) {
+  #outline-dialog li [data-page] { flex-basis: 100%; }
+  #outline-dialog li { justify-content: end; }
+}

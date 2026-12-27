@@ -1,636 +1,97 @@
-# Slides MD — PowerPoint Markdown 渲染插件
+# Slides MD
 
-> 将 Markdown 内容（含 LaTeX 数学公式、TikZ 图形、伪代码）一键渲染为 PowerPoint 幻灯片的 Office Web Add-in。
-> An Office Web Add-in that renders Markdown (with LaTeX math, TikZ diagrams, pseudocode) into PowerPoint slides in one click.
+在 Windows 版 Microsoft 365 PowerPoint 中用 Markdown 和 LaTeX 编写学术演示。侧栏适合改一页，独立写作窗口可以双栏校对或收起预览专心写作。正文由原生文本框组成，数学公式优先使用 SVG。可以从同一份稿件导出可离线放映的 HTML。
 
-## 目录 / Table of Contents
+首次使用请先看[在 PowerPoint 中启动](#在-powerpoint-中启动)。下载仓库或打开离线写作版不会自动在 PowerPoint 中注册插件。
 
-- [功能特性](#功能特性--features)
-- [技术栈](#技术栈--tech-stack)
-- [安装指南](#安装指南--installation)
-- [使用说明](#使用说明--usage)
-- [Markdown 语法支持](#markdown-语法支持)
-- [高级功能](#高级功能)
-- [渲染管线](#渲染管线--rendering-pipeline)
-- [配置选项](#配置选项)
-- [项目结构](#项目结构--project-structure)
-- [常见问题](#常见问题--faq)
-- [版本历史](#版本历史--changelog)
-- [贡献指南](#贡献指南--contributing)
-- [许可证](#许可证--license)
+![Slides MD 写作界面](docs/screenshots/editor.png)
 
----
+## 2.1 写作与成稿
 
-## 功能特性 / Features
+- 用 Ctrl+Shift+O 打开大纲，搜索正文或页码，跳转、上移、下移和复制 Markdown 页面。调整顺序后可用 Ctrl+Z 恢复。
+- 点击工具栏「＋」插入常用格式、链接、脚注和图片。粘贴截图或拖入本机图片会把数据嵌入 Markdown。选中表格后可增删行列、调整对齐、粘贴 Excel 区域或生成折线图和柱状图。详见[编辑与插图](docs/writing.md)。
+- 用标签给公式、图和表编号，正文可跨页引用。文献与脚注按引用展开。示例见[引用指南](docs/references.md)。
+- 在「幻灯片」预览下选择学术、工业或极简模板，点击斜箭头放大检查。模板的底色位于本页对象下层，覆盖母版视觉。写作字号默认 14 px，可在排版设置中独立调整。幻灯片正文字号默认 18 pt。
 
-### 基础 Markdown 支持
+## 从一份样稿开始
 
-- **Markdown 全语法支持** — 标题（h1-h6）、粗体、斜体、下划线（`++text++`）、删除线、有序/无序列表、嵌套列表、任务列表、代码块、行内代码、引用块、表格、图片、链接
-- **幻灯片分割** — 使用 `---` 分隔多张幻灯片内容
-- **中英文双字体** — 自动检测 CJK 字符，分别应用中文字体和英文字体
-- **字体管理** — 侧边栏提供中文字体、英文字体、代码字体下拉选择，以及字号和颜色设置
-- **功能区集成** — 在 PowerPoint 功能区提供独立的 "SlideMD" 选项卡，包含字体快捷切换和渲染按钮
-- **实时预览** — 编辑 Markdown 时右侧即时预览渲染效果
-- **设置持久化** — 字体、字号、颜色偏好通过 localStorage 自动保存
-- **原生可编辑** — 渲染后的文本内容为 PowerPoint 原生文本框，可直接编辑
+1. 在插件中打开[科研示例](examples/calibration.md)，或从「文件」导入 UTF-8 编码的 `.md`、`.markdown`、`.txt`、`.tex`。也可以直接粘贴文字。单独一行 `---` 分页，`[br]` 强制换行。
+2. 在即时渲染模式下，编辑当前行时会显示源码。点击已排版的公式或表格可回到源码，任务框可以直接勾选。切到源码视图可查看全部标记，两个视图共享撤销历史。
+3. 点右上角的斜箭头打开独立写作窗口。可用「专注」隐藏右栏，或在支持全屏的宿主中进入全屏。通过「完成并返回」将稿件送回侧栏，按一次 Ctrl+Z 可以撤销这次稿件修改。关闭前请回传或导出修改。本机备份默认关闭。
+4. 右栏默认显示当前页内容。点击「幻灯片」按实际绘制坐标检查表格、公式、换行与超页提示。窄窗从「预览」进入。主窗口可按宿主接口读取尺寸，独立窗口和浏览器的自动比例回退到 16:9，可在「排版」里手动选 4:3。预览不含母版背景和其他 PowerPoint 对象。
+5. 选中一张幻灯片，使用「写入当前页」提交光标所在段，或选择「同步整稿」逐页检查映射后再确认。首次同步默认新增，保留已有幻灯片。同步过程中请保持选区和文稿稳定。
+6. 保存 PPTX 后可通过「文件 → 加载整稿源码」取回上次同步的内容。加载所选页源码会进入单页模式，防止用一页覆盖整稿。未提交的编辑请另存 Markdown。
+7. 「文件 → 导出单文件 HTML 幻灯片」会内嵌排好的文字和媒体。方向键、空格、Home、End 控制翻页，F 切换全屏，O 打开目录，G 跳到指定页。目标设备的字体替换可能改变显示。
 
-### 数学公式支持
+| 操作 | 快捷方式 |
+| --- | --- |
+| 加粗、斜体 | Ctrl+B、Ctrl+I |
+| 查找与替换 | Ctrl+F |
+| 撤销、重做 | Ctrl+Z、Ctrl+Y |
+| LaTeX 命令提示 | 在编辑区输入 `\fr`，回车选中 `\frac`，Tab 切换参数 |
+| 查阅常用语法 | 文件 → 写作指南与快捷键 |
 
-- **LaTeX 数学公式** — 行内公式 `$E=mc^2$`、块级公式 `$$\frac{a}{b}$$`
-- **高清渲染** — 公式渲染为高清 PNG 图片，支持多种质量等级（2x-10x 缩放）
-- **自动裁剪** — 智能裁剪图片留白，确保公式紧凑显示
-- **复杂公式支持** — 完整支持矩阵、分段函数、大型分隔符等复杂结构
+### 输入与输出边界
 
-### 高级渲染功能
+支持 GFM 表格、任务、脚注、链接、提醒块、高亮、上下标、化学式、部分物理命令、跨页公式标签、Mermaid、TikZ、伪代码和常见 Beamer 结构。支持范围按[语法与渲染路径](DESIGN_SPEC.md)及[LaTeX 用例](docs/latex.md)验收。任意 TeX 工程、所有宏包、复杂文献格式和 Typora 全部交互仍有差距。原始脚本不会作为可执行 HTML 导入。
 
-- **GitHub 风格提示块** — 支持 `[!NOTE]`、`[!TIP]`、`[!IMPORTANT]`、`[!WARNING]`、`[!CAUTION]` 五种类型
-- **TikZ 绘图** — 支持在幻灯片中渲染 TikZ 图形
-- **LaTeX 伪代码** — 支持 algorithm/algorithmic 环境的伪代码渲染
-- **显式换行控制** — 使用 `[br]` 标记精确控制文本换行位置
-- **增量渲染** — 智能检测 Markdown 内容变化，仅重新渲染变更部分，提升性能
-- **渲染状态持久化** — 将渲染状态保存到 PPTX 文件，关闭 PowerPoint 后重新打开仍可增量更新
+- 公式可以从源码重排。PowerPoint 内的公式为矢量图或兼容位图，不支持直接用原生公式编辑器修改。表格由文本框和线条组成，数据图表输出为 SVG 或兼容位图。请在 Markdown 中编辑表格结构与图表数据。
+- 字体优先使用本机 Anthropic Serif 与 Noto Serif SC，保留用户已选字体。缺少时，输出默认回退到 Cambria 与宋体。专有本机字体没有随插件打包。代码、数学使用各自的排版字体。
+- 同步以页 ID 和对象快照核对归属。缩短整稿时原页保留并解除关联。检测到文字、位置或尺寸冲突时先提示。重命名可使旧对象脱离管理。纯颜色、字体变化和多人并发编辑无法全面检测。第一次迁移旧版稿件请先另存副本。
+- 编辑器撤销不等同于 PowerPoint 文档撤销。写入阶段出错会尝试撤回已确认的新对象，保留新建页供检查。若提示清理中断，请核对文稿后再次同步。
+- 目标为 Windows Microsoft 365，需 [PowerPointApi 1.8](https://learn.microsoft.com/en-us/javascript/api/requirement-sets/powerpoint/powerpoint-api-requirement-sets) 和 [SharedRuntime 1.1](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/configure-your-add-in-to-use-a-shared-runtime)。独立窗口需要 DialogApi 1.2 与 DialogOrigin 1.1。矢量插入要求 [ImageCoercion 1.2](https://learn.microsoft.com/en-us/javascript/api/requirement-sets/common/image-coercion-requirement-sets)。
 
----
+## 运行和验证
 
-## 技术栈 / Tech Stack
+使用 Node.js 22.12+ 和 npm，建议 Node.js 24。在项目根目录运行以下命令。
 
-| 组件 | 技术 |
-|------|------|
-| 运行环境 | Office Web Add-in（Shared Runtime） |
-| 语言 | TypeScript 5.4 |
-| Markdown 解析 | markdown-it 14 + texmath + ins + task-lists 插件 |
-| 公式渲染 | KaTeX 0.16 → html2canvas → PNG |
-| TikZ 渲染 | TikZJax (CDN) → SVG → html2canvas → PNG |
-| 幻灯片操作 | Office.js PowerPointApi 1.4+ |
-| 构建工具 | Webpack 5 + ts-loader |
-| 开发证书 | office-addin-dev-certs |
-
----
-
-## 安装指南 / Installation
-
-### 环境要求 / Prerequisites
-
-- [Node.js](https://nodejs.org/) 18+
-- npm 9+（随 Node.js 一起安装）
-- Microsoft 365（PowerPoint 桌面版或 Web 版）
-
-### 1. 克隆仓库
-
-```bash
-git clone https://github.com/ayumurephael/Slides_md.git
-cd Slides_md
+```powershell
+npm ci
+npm run check
+npm run build:writer
+npm run test:browser
+npm audit
 ```
 
-### 2. 安装依赖
+- `npm run check` 执行类型检查、Jest 和生产模式构建。`npm run validate:manifest` 单独执行离线清单结构与命令绑定检查。浏览器测试在 Windows 上使用本机 Edge，包含注入模拟宿主的用例，不能替代 PowerPoint 实测。
+- `npm run build:writer` 生成 `release/Slides-MD-Writer.html`，直接双击即可使用独立编辑、导入和导出。此版本没有 Office 连接。`npm run preview` 可在构建后用 http://127.0.0.1:4173/taskpane.html 预览插件页面。
+- `npm run build` 生成 `dist`。本地调试清单使用 https://localhost:3000。正式部署需要配置自己的 HTTPS 源地址、托管全部构建文件，并向受控测试组分发生成的 `dist/manifest.xml`。目录内保留 MIT 授权和第三方声明。不要把本机开发清单发给客户。
 
-```bash
-npm install
-```
+### 在 PowerPoint 中启动
 
-### 3. 安装开发证书
+仓库使用本机开发清单，指向 `https://localhost:3000/taskpane.html`。GitHub 上的源码不会自动部署为 Office 加载项。首次使用时保存并关闭 PowerPoint，在仓库根目录打开 PowerShell。新克隆的仓库需要安装 Node.js 24，然后执行一次 `npm ci`。已装好依赖可跳过。
 
-Office Add-in 要求通过 HTTPS 加载，首次开发需要安装本地证书：
+1. 在第一个 PowerShell 窗口运行 `node .\scripts\build.mjs --serve`（等同于 `npm run dev`）。首次启动时开发工具可能请求信任本机开发证书。确认来源后再操作。等到显示 `https://localhost:3000/taskpane.html`，使用期间保持窗口运行。
+2. 在同一目录打开第二个 PowerShell 窗口，运行 `.\scripts\sideload.ps1 -Action Register`。脚本只注册当前 Windows 用户，拒绝覆盖已有注册，可用 `-WhatIf` 预览。
+3. 启动 Windows 桌面版 Microsoft 365 PowerPoint，新建空白演示文稿。在「开始 → 加载项 → 开发人员加载项」中点「Slides MD」。加载后从功能区「Slides MD → 打开编辑器」进入。
 
-```bash
-npm run install-certs
-```
+**以后启动**只需重新运行第 1 步并打开 PowerPoint。注册被移除或更换项目目录后才需要重新注册。移动项目之前请先从原目录移除注册。
 
-该命令会在本机安装一个受信任的自签名证书，仅需执行一次。
+**如果按钮未出现**，检查注册命令是否成功，再彻底退出并重新打开 PowerPoint。若有按钮但窗格无法加载，先在浏览器检查本机页面能否正常打开且没有证书警告。仅运行 `npm run preview` 或打开单文件 HTML 无法连接 PowerPoint。
 
-### 4. 启动开发服务器
-
-```bash
-npm run dev
-```
-
-启动后，HTTPS 开发服务器运行在 `https://localhost:3000`。
-
-### 5. 在 PowerPoint 中加载插件
-
-#### 桌面版 PowerPoint（Windows / Mac）
-
-1. 打开 PowerPoint，新建或打开一个演示文稿
-2. 点击菜单栏 **插入** → **获取加载项**（或 **我的加载项**）
-3. 选择 **上传我的加载项**
-4. 浏览并选择项目根目录下的 `manifest.xml` 文件
-5. 加载成功后，功能区会出现 **SlideMD** 选项卡
-
-#### PowerPoint Online（Web 版）
-
-1. 打开 [PowerPoint Online](https://www.office.com/launch/powerpoint)
-2. 点击 **插入** → **Office 加载项** → **上传我的加载项**
-3. 上传 `manifest.xml`
-
----
-
-## 使用说明 / Usage
-
-### 基本操作流程
-
-1. 点击功能区 **SlideMD** 选项卡中的 **编辑器** 按钮，打开侧边栏任务窗格
-2. 在侧边栏顶部选择中文字体、英文字体、代码字体，调整字号和颜色
-3. 在左侧编辑器中输入 Markdown 内容
-4. 右侧面板实时预览渲染效果
-5. 选中目标幻灯片，点击 **渲染到幻灯片** 按钮
-6. 插件会清除当前幻灯片内容，然后将 Markdown 渲染结果写入
-
-> **注意**：渲染操作会替换当前选中幻灯片的全部内容，请确保已选中正确的幻灯片。
-
-### 工具栏按钮
-
-| 按钮 | 功能 |
-|------|------|
-| **新建空白幻灯片** | 在编辑器光标位置插入幻灯片分隔符 `\n\n---\n\n`，光标自动定位到新幻灯片区域 |
-| **渲染到幻灯片** | 将当前 Markdown 内容渲染到选中的幻灯片 |
-| **同步全部幻灯片** | 将 Markdown 中所有幻灯片内容同步到对应的 PPT 幻灯片 |
-
----
-
-## Markdown 语法支持
-
-### 基础语法
-
-```markdown
-# 一级标题
-## 二级标题
-### 三级标题
-
-**粗体** *斜体* ++下划线++ ~~删除线~~
-
-行内公式：$E=mc^2$
-
-块级公式：
-$$
-\frac{-b \pm \sqrt{b^2-4ac}}{2a}
-$$
-
-`行内代码`
-
-​```python
-print("代码块")
-​```
-
-- 无序列表
-  - 嵌套项
-1. 有序列表
-
-- [ ] 未完成任务
-- [x] 已完成任务
-
-> 引用块
-
-| 表头1 | 表头2 |
-|-------|-------|
-| 单元格 | 单元格 |
-
-![图片描述](url)
-[链接文字](url)
-
----
-（幻灯片分隔符，以下内容将渲染到下一张幻灯片）
-```
-
-### GitHub 风格提示块
-
-```markdown
-> [!NOTE]
-> 这是一条注意提示
-
-> [!TIP]
-> 这是一条建议提示
-
-> [!IMPORTANT]
-> 这是一条重要提示
-
-> [!WARNING]
-> 这是一条警告提示
-
-> [!CAUTION]
-> 这是一条注意警告
-```
-
-### 显式换行符
-
-使用 `[br]` 标记强制换行，精确控制文本排版：
-
-```markdown
-## 产品特性
-轻量化设计[br]高性能处理[br]易于集成
-
-## 技术规格
-处理器：Intel i7[br]内存：16GB[br]存储：512GB SSD
-
-## 公式说明
-计算 $E = mc^2$[br]其中 $m$ 是质量，$c$ 是光速
-```
-
-**重要：自动换行已禁用**
-
-从 v1.2.0 版本开始，插件禁用了所有自动换行行为。文本仅在遇到 `[br]` 标记时才会换行。
-
-**特点：**
-- **仅显式换行** — 文本仅在遇到 `[br]` 标记时换行，不会根据容器宽度自动换行
-- **精确控制** — 用户可以完全控制每行的内容和长度
-- **可预测排版** — 避免因自动换行导致的意外排版问题
-- 可以连续使用多个 `[br]` 创建空行
-- 支持在标题、段落、列表、引用块、表格等所有文本元素中使用
-- 大小写不敏感，`[BR]`、`[Br]` 等写法均可
-
-### TikZ 绘图
-
-使用 `tikz` 代码围栏标记 TikZ 代码块：
-
-```markdown
-​```tikz
-\begin{tikzpicture}
-  \draw (0,0) circle (1cm);
-  \draw (0,0) -- (1,1);
-  \draw[red, thick] (0,0) rectangle (2,1);
-  \node at (1,0.5) {Hello TikZ};
-\end{tikzpicture}
-​```
-```
-
-**说明：**
-- 如果 TikZ 代码没有 `\begin{tikzpicture}` 包裹，会自动补全
-- 渲染失败时会降级为橙色背景的代码块，显示 `[TikZ 渲染失败]` 标签和源码
-- TikZ 图形通过 TikZJax (CDN) 编译，需要网络连接
-
-### LaTeX 伪代码
-
-支持两种输入语法：
-
-**方式一：使用 algorithm 或 pseudocode 代码围栏**
-
-```markdown
-​```algorithm
-\begin{algorithm}
-\caption{快速排序}
-\begin{algorithmic}
-\Require 数组 $A$，起始索引 $lo$，结束索引 $hi$
-\Ensure 排序后的数组
-\If{$lo < hi$}
-    \State $p \gets$ \texttt{Partition}$(A, lo, hi)$
-    \State \texttt{QuickSort}$(A, lo, p-1)$
-    \State \texttt{QuickSort}$(A, p+1, hi)$
-\EndIf
-\end{algorithmic}
-\end{algorithm}
-​```
-```
-
-**方式二：在数学块中**
-
-```markdown
-$$
-\begin{algorithm}
-\begin{algorithmic}
-\State $x \gets 0$
-\For{$i \gets 1$ \textbf{to} $n$}
-    \State $x \gets x + i$
-\EndFor
-\Return $x$
-\end{algorithmic}
-\end{algorithm}
-$$
-```
-
-**支持的命令：**
-
-| 命令 | 说明 |
-|------|------|
-| `\State` | 普通语句 |
-| `\If{cond}` / `\ElsIf{cond}` / `\Else` / `\EndIf` | 条件分支 |
-| `\For{cond}` / `\ForAll{cond}` / `\EndFor` | 循环 |
-| `\While{cond}` / `\EndWhile` | While 循环 |
-| `\Repeat` / `\Until{cond}` | Repeat-Until 循环 |
-| `\Function{name}{params}` / `\EndFunction` | 函数定义 |
-| `\Procedure{name}{params}` / `\EndProcedure` | 过程定义 |
-| `\Return` | 返回语句 |
-| `\Require` / `\Ensure` | 前置/后置条件 |
-| `\Comment{text}` | 注释（显示为 ▷ text） |
-| `\caption{text}` | 算法标题 |
-
-**特性：**
-- 自动缩进和行号
-- 关键字高亮（蓝色）、函数名着色（紫色）、注释灰色斜体
-- 行内数学公式通过 KaTeX 渲染
-- 渲染失败时降级为代码块显示
-
----
-
-## 高级功能
-
-### 渲染质量控制
-
-插件支持多种渲染质量等级，可在代码中配置：
-
-| 等级 | 缩放因子 | DPI | 说明 |
-|------|----------|-----|------|
-| `low` | 2x | 192 | 标准质量，适合屏幕显示 |
-| `medium` | 4x | 384 | 中等质量，平衡文件大小和清晰度 |
-| `high` | 6x | 576 | 高质量，适合打印和高清显示 |
-| `very_high` | 8x | 768 | 极高质量，适合高清打印 |
-| `ultra` | 10x | 960 | 超高质量，适合专业打印和4K显示 |
-
-### 图片自动裁剪
-
-插件会自动裁剪生成的图片留白：
-- 智能检测内容边界
-- 保留 2px 最小边距
-- 确保公式和文本紧凑显示
-
-### 中英文双字体机制
-
-插件会对每个文本框中的文字逐字符检测是否为 CJK（中日韩）字符：
-
-- CJK 字符 → 应用选定的中文字体（如微软雅黑、宋体等）
-- 拉丁字符 → 应用选定的英文字体（如 Calibri、Arial 等）
-
-**可用字体：**
-
-| 类别 | 字体 |
-|------|------|
-| 中文 | 微软雅黑、宋体、黑体、楷体、仿宋、华文中宋、华文楷体、华文宋体 |
-| 英文 | Calibri、Arial、Times New Roman、Verdana、Georgia、Tahoma、Segoe UI、Cambria |
-| 代码 | Consolas（默认）及系统中检测到的其他等宽字体 |
-
-### 增量渲染机制
-
-插件采用智能增量渲染机制，大幅提升重复渲染的性能和稳定性：
-
-**核心特性：**
-- **差异检测** — 使用 djb2 哈希算法计算每个元素的指纹，精确识别内容变化
-- **部分重绘** — 仅重新渲染发生变化的元素，保持未变化部分不动
-- **智能判断** — 当配置选项变化时自动触发完全重绘，确保渲染一致性
-
-**技术细节：**
-- 每个渲染元素都有唯一的指纹标识
-- 渲染状态持久化到 PPTX 文件中
-- 支持版本控制，确保向后兼容
-
-### 渲染状态持久化
-
-渲染状态（包括元素指纹、位置信息等）现在持久化存储在 PPTX 文档中：
-
-**优势：**
-- 关闭 PowerPoint 后重新打开，仍可进行增量渲染
-- 避免因状态丢失导致的内容误删问题
-- 跨会话保持渲染上下文
-
-**实现方式：**
-- 使用 Office 文档设置 API 存储序列化的 JSON 数据
-- 内存缓存 + PPTX 持久化双层存储策略
-- 版本控制机制确保数据兼容性
-
----
-
-## 渲染管线 / Rendering Pipeline
-
-```
-Markdown 文本
-  │
-  ▼
-markdown-it 解析（含 texmath / ins / task-lists 插件）
-  │
-  ▼
-Token 流 → ast-transformer → SlideIR[] 中间表示（按 --- 分割为多张幻灯片）
-  │
-  ▼
-slide-builder 逐元素渲染到 PowerPoint：
-  ├─ 标题         → 原生文本框（加粗，按级别设置字号）或 PNG 图片（含公式/换行时）
-  ├─ 段落         → 原生文本框或 PNG 图片（含公式/代码/显式换行时）
-  ├─ 块级公式     → KaTeX → html2canvas → 自动裁剪 → PNG 图片（居中插入）
-  ├─ 代码块       → 灰色背景矩形 + 等宽字体文本框
-  ├─ 引用块       → 蓝色竖条 + 缩进斜体文本
-  ├─ 列表         → 带编号/圆点前缀的文本框（支持嵌套缩进）
-  ├─ 任务列表     → ☑/☐ 前缀文本框
-  ├─ 表格         → 网格排列的文本框（表头加粗）
-  ├─ 图片         → base64 → Common API 插入
-  ├─ 提示块       → 彩色标题栏 + 左侧强调条 + 内容区
-  ├─ TikZ 图形    → TikZJax → SVG → html2canvas → 自动裁剪 → PNG 图片
-  └─ 伪代码       → 内置解析器 → HTML → html2canvas → 自动裁剪 → PNG 图片
-```
-
----
-
-## 配置选项
-
-### npm 脚本
-
-| 命令 | 说明 |
-|------|------|
-| `npm run dev` | 启动 HTTPS 开发服务器（端口 3000） |
-| `npm run build` | 生产模式构建到 `dist/` |
-| `npm run install-certs` | 安装本地开发 HTTPS 证书 |
-| `npm run sideload` | 通过 office-toolbox 旁加载插件到 PowerPoint |
+结束后关闭测试文稿，运行 `.\scripts\sideload.ps1 -Action Remove`，在开发服务器终端按 Ctrl+C。清理脚本只移除持有本次回执且路径和类型匹配的注册。开发证书独立管理。若证书为本次独占，请核对指纹后移除，避免影响其他 Office 项目。
 
 ### 生产构建
 
-```bash
+```powershell
+$env:SLIDES_ORIGIN = 'https://slides.example.org'
 npm run build
 ```
 
-构建产物输出到 `dist/` 目录。部署时将 `dist/` 目录的内容托管到 HTTPS 服务器，并将 `manifest.xml` 中的 `localhost:3000` 替换为实际的服务器地址即可。
+示例域名需要替换成实际部署域名，不带路径和结尾斜线。发布前需用目标母版、企业网络、典型文稿和支持的 Office 版本执行[验收清单](docs/verification.md)。当前交付范围不含账户、支付或上架。
 
----
+## 数据与联网
 
-## 项目结构 / Project Structure
+「文件 → 本机备份」可自行开启。开启后，在编辑停顿约一秒或窗口隐藏时尝试写入当前浏览器或 WebView 的 IndexedDB，多个窗口共用存储时保留最近 20 个版本。备份包含明文原稿和嵌入式图片。可预览、恢复或清空。关闭开关会保留已有版本，清空会同时关闭。不同来源、用户配置和浏览器可能隔离数据。存储配额耗尽、清除站点数据或意外终止会影响恢复，重要稿件请另存 Markdown。
 
-```
-Slides_md/
-├── manifest.xml                  # Office Add-in 清单文件
-├── package.json                  # 项目依赖与脚本
-├── webpack.config.js             # Webpack 构建配置
-├── tsconfig.json                 # TypeScript 编译配置
-├── assets/                       # 插件图标资源
-│   ├── icon-16.png
-│   ├── icon-32.png
-│   └── icon-80.png
-├── src/
-│   ├── taskpane/                 # 入口与样式
-│   │   ├── taskpane.html         # 任务窗格 HTML 模板
-│   │   ├── taskpane.ts           # 主入口，初始化与事件绑定
-│   │   └── taskpane.css          # 全局样式
-│   ├── core/                     # 核心渲染逻辑
-│   │   ├── markdown-parser.ts    # Markdown 解析（markdown-it + 插件）
-│   │   ├── ast-transformer.ts    # Token 流 → SlideIR 中间表示
-│   │   ├── slide-builder.ts      # SlideIR → PowerPoint 幻灯片
-│   │   ├── slide-sync.ts         # 多幻灯片同步逻辑
-│   │   ├── math-renderer.ts      # LaTeX 公式渲染（KaTeX + html2canvas）
-│   │   ├── tikz-renderer.ts      # TikZ 图形渲染
-│   │   ├── algorithm-renderer.ts # 伪代码渲染
-│   │   ├── render-config.ts      # 渲染配置与自动裁剪
-│   │   ├── image-utils.ts        # 图片获取与 base64 转换
-│   │   ├── layout-engine.ts      # 幻灯片布局常量
-│   │   ├── diff-engine.ts        # 增量渲染差异计算
-│   │   ├── diff-engine.test.ts   # 增量渲染差异检测单元测试
-│   │   └── source-store.ts       # 渲染状态和源内容存储
-│   ├── fonts/                    # 字体管理
-│   │   ├── font-manager.ts       # 字体状态管理与持久化
-│   │   ├── font-catalog.ts       # 系统字体枚举与分类
-│   │   └── font-detector.ts      # 字体可用性检测
-│   ├── ui/                       # UI 组件
-│   │   ├── toolbar.ts            # 工具栏（字体选择、字号、颜色、渲染按钮）
-│   │   ├── editor.ts             # Markdown 编辑器
-│   │   ├── preview.ts            # 实时预览面板
-│   │   └── font-selector.ts      # 字体下拉选择器组件
-│   ├── commands/                 # 功能区命令
-│   │   └── ribbon-commands.ts    # SlideMD 选项卡按钮的命令处理
-│   └── types/                    # TypeScript 类型定义
-│       ├── ir.ts                 # 中间表示（SlideIR）类型
-│       └── modules.d.ts          # 第三方模块声明
-└── dist/                         # 构建输出（不纳入版本控制）
-```
+源码、映射和对象快照随 PowerPoint 文档设置保存。分享 PPTX 时也会分享这些数据，包括部分已脱离整稿的页面源码。界面会在本机保存字体和渲染质量偏好。导入前请评估外链内容的可信度。
 
----
+Office 插件会加载微软 Office.js。公式和 Mermaid 在本地计算。外部图片需要 HTTPS 及允许跨源读取，TikZ 需要联网加载隔离的 TikZJax。离线写作版也只有在引用这些资源时才需要网络。没有插件自建的稿件上传服务。
 
-## 常见问题 / FAQ
+## 设计与维护
 
-### 插件加载问题
-
-**插件加载后看不到 SlideMD 选项卡？**
-- 确认使用的是 Microsoft 365 版本的 PowerPoint（不支持 Office 2019 及更早版本）
-- 尝试关闭并重新打开 PowerPoint
-- 检查开发服务器是否正常运行（`https://localhost:3000` 应可访问）
-
-**证书错误怎么办？**
-- 确保已运行 `npm run install-certs` 安装本地证书
-- 如果仍有问题，尝试清除浏览器缓存并重新安装证书
-
-### 渲染问题
-
-**渲染后公式显示为文本而非图片？**
-- 行内公式（`$...$`）会以 LaTeX 源码文本形式插入，保持可编辑性
-- 块级公式（`$$...$$`）会渲染为高清 PNG 图片
-- 如需将行内公式也渲染为图片，可将其改写为块级公式，或在段落中混合使用其他需要图片渲染的元素（如行内代码、显式换行符）
-
-**TikZ 图形渲染失败？**
-- TikZ 渲染需要网络连接（从 CDN 加载 TikZJax）
-- 检查 TikZ 语法是否正确
-- 渲染失败时会显示橙色背景的代码块，可查看源码排查问题
-
-**图片留白太多？**
-- 插件已内置自动裁剪功能，会智能去除图片四周的空白
-- 如果仍有问题，可检查渲染质量设置
-
-### 编辑问题
-
-**渲染后的内容可以编辑吗？**
-- 可以。标题、段落、列表、表格等文本内容均为 PowerPoint 原生文本框，可直接双击编辑
-- 块级公式、TikZ 图形、伪代码和外部图片作为图片插入，不可直接编辑文字
-- 如需修改公式，建议修改 Markdown 源码后重新渲染
-
-**如何精确控制换行？**
-- 使用 `[br]` 标记强制换行
-- 例如：`第一行[br]第二行[br]第三行`
-
-### 部署问题
-
-**如何部署到生产环境？**
-1. 执行 `npm run build`
-2. 将 `dist/` 目录部署到 HTTPS 服务器
-3. 修改 `manifest.xml` 中所有 `https://localhost:3000` 为实际服务器地址
-4. 通过组织的 Office Add-in 管理中心分发 `manifest.xml`
-
----
-
-## 版本历史 / Changelog
-
-### v1.3.0 (当前版本)
-
-**新增功能：**
-- ✨ **增量渲染机制** — 智能检测 Markdown 内容变化，仅重新渲染变更部分，大幅提升渲染性能
-- ✨ **渲染状态持久化** — 将渲染状态保存到 PPTX 文件，关闭 PowerPoint 后重新打开仍可增量更新
-- ✨ **单元测试覆盖** — 为增量渲染差异检测添加 53 个测试用例，确保核心功能稳定性
-
-**重要修复：**
-- 🐛 **修复内容随机删除问题** — 彻底解决重复渲染时现有内容被意外删除的严重缺陷
-  - 根本原因：RenderState 仅存储在内存中，关闭 PowerPoint 后丢失
-  - 解决方案：将 RenderState 持久化到 PPTX 文件，采用内存缓存 + 持久化双层存储策略
-- 🐛 **修复形状命名不稳定问题** — 通过形状数量差异精确识别新创建的形状，避免误命名非插件创建的形状
-
-**改进：**
-- 🎨 优化增量渲染差异检测算法，使用 djb2 哈希计算元素指纹
-- 🎨 添加渲染状态版本控制，确保向后兼容性
-- 🎨 增强形状管理逻辑，提升渲染稳定性
-
-### v1.2.0
-
-**新增功能：**
-- ✨ **显式换行符支持** — 使用 `[br]` 标记精确控制文本换行位置
-- ✨ **图片自动裁剪** — 智能裁剪公式、TikZ 图形、伪代码图片的留白
-- ✨ **新建空白幻灯片按钮** — 快速插入幻灯片分隔符
-
-**重要变更：**
-- ⚠️ **禁用自动换行** — 文本不再根据容器宽度自动换行，仅在遇到 `[br]` 标记时换行
-- 这一变更确保用户可以完全控制文本排版，避免意外的自动换行问题
-
-**改进：**
-- 🎨 优化行内公式和行内代码的渲染效果
-- 🎨 减少生成图片的留白，使内容更紧凑
-- 🐛 修复复杂公式（如大型矩阵、分段函数）的渲染问题
-
-### v1.1.0
-
-**新增功能：**
-- ✨ **TikZ 绘图支持** — 在幻灯片中渲染 TikZ 图形
-- ✨ **LaTeX 伪代码渲染** — 支持 algorithm/algorithmic 环境
-- ✨ **多幻灯片同步** — 一键同步所有 Markdown 幻灯片到 PPT
-
-**改进：**
-- 🎨 增强 KaTeX 公式渲染稳定性
-- 🐛 修复 SVG 分隔符溢出问题
-
-### v1.0.0
-
-**初始版本：**
-- ✨ Markdown 全语法支持
-- ✨ LaTeX 数学公式渲染
-- ✨ 中英文双字体支持
-- ✨ GitHub 风格提示块
-- ✨ 实时预览
-- ✨ 字体管理
-
----
-
-## 贡献指南 / Contributing
-
-欢迎贡献代码！请遵循以下流程：
-
-1. Fork 本仓库
-2. 创建功能分支：`git checkout -b feature/your-feature-name`
-3. 提交更改：`git commit -m "feat: add your feature description"`
-4. 推送分支：`git push origin feature/your-feature-name`
-5. 创建 Pull Request
-
-### 提交消息规范
-
-请使用 [Conventional Commits](https://www.conventionalcommits.org/) 格式：
-
-- `feat:` 新功能
-- `fix:` 修复 Bug
-- `docs:` 文档更新
-- `refactor:` 代码重构
-- `style:` 代码格式调整（不影响逻辑）
-- `test:` 测试相关
-
-### 开发注意事项
-
-- 确保代码通过 TypeScript 编译（`npm run build` 无报错）
-- 新增功能请在 PR 描述中说明使用方式
-- 保持代码风格与现有代码一致
-
----
-
-## 许可证 / License
-
-本项目基于 [MIT License](./LICENSE) 开源。
-
----
-
-## 联系方式 / Contact
-
-- GitHub Issues: [https://github.com/ayumurephael/Slides_md/issues](https://github.com/ayumurephael/Slides_md/issues)
-- GitHub: [@ayumurephael](https://github.com/ayumurephael)
+- [架构、兼容矩阵与恢复流程](DESIGN_SPEC.md)
+- [Typora 与编辑器能力对照](docs/editor-research.md)
+- [开源演示工具对照](docs/presentation-research.md)
+- [实测记录与发布前验收](docs/verification.md)
+- [MIT 许可证](LICENSE)

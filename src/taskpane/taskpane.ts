@@ -1,345 +1,379 @@
-import "./taskpane.css";
 import "katex/dist/katex.min.css";
+import "./taskpane.css";
+import { connectOffice } from "../commands/office-host";
+import { downloadHTML } from "../core/html-export";
+import { workspace } from "../core/workspace";
+import { getRenderOptions, initFontManager, updateFontState } from "../fonts/font-manager";
+import { connectWriterWindow, isWriterWindow, openWriterWindow } from "../office/writer-window";
+import { confirmAction, downloadMarkdown, readMarkdown } from "../ui/documents";
+import sample from "../../examples/calibration.md";
+import { Draft, type Scope } from "../ui/draft";
 import { createEditor } from "../ui/editor";
-import type { EditorAdapter } from "../ui/editor";
-import { setGlobalEditor } from "../ui/editor-state";
-import { createToolbar } from "../ui/toolbar";
-import { initFontManager } from "../fonts/font-manager";
-import { renderMarkdownIncremental } from "../core/slide-builder";
-import { preloadMathFonts } from "../core/math-renderer";
-import { registerRibbonCommands } from "../commands/ribbon-commands";
-import { ICONS } from "../ui/icons";
-import {
-  initSourceStore,
-  loadSlideSource,
-  getCurrentSlideId,
-} from "../core/source-store";
-import { createSlideNavigator, parseSlideSections } from "../ui/slide-navigator";
-import type { SlideNavigatorController } from "../ui/slide-navigator";
-import { syncAllSlides } from "../core/slide-sync";
-import {
-  insertSlideWithLayout,
-  getCurrentSlideLayout,
-  getAvailableLayouts,
-  LAYOUT_OPTIONS,
-  type LayoutType,
-} from "../core/slide-layouts";
-import { setSelectedLayoutType } from "../ui/toolbar";
+import { mountIcons } from "../ui/icons";
+import { createPreview } from "../ui/preview";
+import { createSlideNavigator } from "../ui/slide-navigator";
+import { createSettings } from "../ui/toolbar";
+import { createBackups } from "../ui/backups";
+import { createOutline } from "../ui/outline";
 
-let statusBar: HTMLElement;
-let renderBtn: HTMLButtonElement | null = null;
-let editor: EditorAdapter;
-let notificationBar: HTMLElement;
-let loadingOverlay: HTMLElement;
-let loadingText: HTMLElement;
-let isPowerPoint = false;
-let navigator: SlideNavigatorController | null = null;
+const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const app = byId("app");
+const fileMenu = byId<HTMLDialogElement>("file-dialog");
+const fileInput = byId<HTMLInputElement>("import-file");
+const notification = byId("source-notification");
+const syncButton = byId<HTMLButtonElement>("sync");
+const status = byId("status-bar");
+const snippets = document.querySelectorAll<HTMLButtonElement>("button[data-snippet]");
 
-/** ID of the slide whose source is currently loaded in the editor */
-let activeSourceSlideId: string | null = null;
-
-function setStatus(msg: string, type: "" | "error" | "success" | "rendering" = "") {
-  statusBar.textContent = msg;
-  statusBar.className = type;
+function report(message: string, kind: "error" | "success" | "progress" | "" = "") {
+  status.dataset.kind = kind;
+  status.textContent = message;
 }
 
-function showLoading(msg: string) {
-  loadingText.textContent = msg;
-  loadingOverlay.classList.add("visible");
+mountIcons();
+initFontManager();
+const draft = new Draft();
+const editor = createEditor(byId("md-editor"));
+const preview = createPreview();
+const navigation = createSlideNavigator(editor.jump, preview.update);
+const settings = createSettings(() => {
+  preview.style();
+  report("排版已更新。下次写入时生效。", "success");
+}, !isWriterWindow());
+let connected = false;
+let busy = false;
+let returning = false;
+let selectionVersion = 0;
+const backups = createBackups({
+  current: () => ({ source: draft.source, slideId: draft.slideId }),
+  restore: ({ source, slideId }) => open(source, "已从本机备份恢复。请核对后再写入。", slideId),
+  issue: message => report(message, "error"),
+});
+createOutline(() => ({ source: draft.source, offset: navigation.offset(), single: draft.single }),
+  offset => { switchView("editor"); editor.jump(offset); },
+  (source, offset) => { switchView("editor"); editor.applyRevision(source, offset); });
+
+function updateControls() {
+  byId("dirty").hidden = !draft.dirty;
+  byId("draft-mode").textContent = draft.single ? "单页模式" : "整稿模式";
+  syncButton.disabled = !connected || draft.single;
+  syncButton.title = draft.single ? "请先从文件菜单加载整稿或新建稿件" : "预览变更并同步整份稿件";
 }
 
-function hideLoading() {
-  loadingOverlay.classList.remove("visible");
+editor.listen(({ source, pages }, offset) => {
+  draft.source = source;
+  if (draft.dirty) backups.changed();
+  navigation.update(pages, offset);
+  byId("quick-start").hidden = source.length > 0 || isWriterWindow();
+  for (const button of snippets) button.hidden = source.length > 0;
+  byId("characters").textContent = source.length.toLocaleString("zh-CN") + " 字符";
+  updateControls();
+}, navigation.move);
+
+let live = true;
+function switchView(view: "editor" | "preview") {
+  app.dataset.view = view;
+  byId("live-view").setAttribute("aria-pressed", String(view === "editor" && live));
+  byId("edit-view").setAttribute("aria-pressed", String(view === "editor" && !live));
+  byId("preview-view").setAttribute("aria-pressed", String(view === "preview"));
+  if (view === "editor") editor.focus();
+}
+function setMode(enabled: boolean) {
+  live = enabled;
+  editor.setLive(enabled);
+  switchView("editor");
+}
+byId("live-view").onclick = () => setMode(true);
+byId("edit-view").onclick = () => setMode(false);
+byId("preview-view").onclick = () => switchView("preview");
+byId("focus-view").onclick = () => {
+  const focused = app.classList.toggle("focus");
+  const button = byId("focus-view");
+  button.setAttribute("aria-pressed", String(focused));
+  button.title = focused ? "恢复双栏预览" : "隐藏预览，居中写作";
+  switchView("editor");
+};
+byId("split").onclick = () => { switchView("editor"); editor.split(); };
+byId("bold").onclick = () => editor.wrap("**");
+byId("formula").onclick = () => editor.wrap("$");
+for (const button of snippets) {
+  button.onclick = () => {
+    switchView("editor");
+    editor.insertSnippet(button.dataset.snippet!);
+  };
+}
+byId("dismiss").onclick = () => { notification.hidden = true; };
+byId("file-button").onclick = () => {
+  byId("create-hint").textContent = "按“" + settings.layoutName() + "”版式新建，不插入分页符。";
+  fileMenu.showModal();
+};
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-close]")) {
+  button.onclick = () => button.closest("dialog")!.close();
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-guide]")) {
+  button.onclick = () => {
+    if (fileMenu.open) fileMenu.close();
+    byId<HTMLDialogElement>("guide-dialog").showModal();
+  };
 }
 
-async function handleRender() {
-  if (!isPowerPoint) {
-    setStatus("渲染功能需在 PowerPoint 中使用", "error");
-    return;
-  }
-
-  const markdown = editor.getValue().trim();
-  if (!markdown) {
-    setStatus("请先输入 Markdown 内容", "error");
-    return;
-  }
-
-  if (renderBtn) renderBtn.disabled = true;
-  setStatus("准备渲染...", "rendering");
-  showLoading("准备渲染...");
-
+async function inspectSelection() {
+  if (!connected || busy) return;
+  const version = ++selectionVersion;
+  notification.hidden = true;
   try {
-    const progress = (msg: string) => {
-      setStatus(msg, "rendering");
-      showLoading(msg);
-    };
-
-    const result = await renderMarkdownIncremental(markdown, progress);
-
-    const slideId = await getCurrentSlideId();
-    activeSourceSlideId = slideId;
-
-    hideLoading();
-    switch (result.kind) {
-      case "no_change":
-        setStatus("内容无变化，跳过渲染", "success");
-        break;
-      case "full_rebuild":
-        setStatus("渲染完成！（完整重建）", "success");
-        break;
-      case "incremental":
-        setStatus("渲染完成！（增量更新）", "success");
-        break;
+    const slide = await workspace.current();
+    if (version === selectionVersion && !busy) {
+      notification.hidden = slide.id === draft.slideId || !slide.source;
     }
-  } catch (err: any) {
-    console.error("Render error:", err);
-    hideLoading();
-    setStatus(`渲染失败: ${err.message || err}`, "error");
+  } catch {
+    // No selected slide, or Office is temporarily busy.
+  }
+}
+
+// Task pane, menu, and Ribbon actions all go through one non-queuing lock.
+// A second click must not replay a write after the selection changes.
+async function run(action: () => Promise<void>) {
+  if (busy || document.querySelector("dialog[open]")) return;
+  busy = true;
+  selectionVersion++;
+  app.setAttribute("aria-busy", "true");
+  app.inert = true;
+  editor.lock(true);
+  try {
+    await action();
+  } catch (error) {
+    report(error instanceof Error ? error.message : "操作失败，请检查当前文稿。", "error");
   } finally {
-    if (renderBtn) renderBtn.disabled = false;
+    editor.lock(false);
+    app.inert = false;
+    app.removeAttribute("aria-busy");
+    busy = false;
   }
 }
 
-async function handleNewSlide(layoutType: LayoutType) {
-  const { from, to } = editor.getSelection();
-  const doc = editor.getValue();
-  const before = doc.substring(0, from);
-  const after = doc.substring(to);
-  const separator = "\n\n---\n\n";
-  editor.setValue(before + separator + after);
-  editor.focus();
-
-  navigator?.update(editor.getValue());
-
-  if (isPowerPoint) {
-    try {
-      if (Office.context.requirements.isSetSupported("PowerPointApi", "1.5")) {
-        const layoutDisplayName = LAYOUT_OPTIONS.find(l => l.type === layoutType)?.name || layoutType;
-        setStatus(`正在插入新幻灯片（版式: ${layoutDisplayName}）...`, "rendering");
-        
-        const newSlideId = await insertSlideWithLayout(layoutType, true);
-        if (newSlideId) {
-          setStatus(`已插入分隔符和新幻灯片（版式: ${layoutDisplayName}）`, "success");
-        } else {
-          setStatus("已插入分隔符，但创建幻灯片失败。请检查 PowerPoint 母版是否包含所需版式。", "error");
-        }
-      } else {
-        setStatus("已插入分隔符。创建幻灯片需要 PowerPoint API 1.5 或更高版本。", "error");
-      }
-    } catch (err: any) {
-      console.warn("Could not insert PowerPoint slide:", err);
-      const errorMsg = err.message || String(err);
-      if (errorMsg.includes("layout") || errorMsg.includes("Layout")) {
-        setStatus(`分隔符已插入，但版式匹配失败。请检查演示文稿母版是否包含所需版式。`, "error");
-      } else {
-        setStatus(`分隔符已插入，但创建幻灯片失败: ${errorMsg}`, "error");
-      }
+async function write(scope: Scope) {
+  await run(async () => {
+    if (!connected) throw new Error("请在 PowerPoint 中打开插件后写入。");
+    if (draft.single && scope === "all") throw new Error("单页模式无法同步整稿。");
+    const markdown = draft.source;
+    if (!(scope === "all" ? markdown : navigation.source()).trim()) {
+      throw new Error(scope === "all" ? "请先输入 Markdown。" : "当前稿件页为空，请输入内容或选择其他页。");
     }
-  } else {
-    setStatus("已插入分隔符（浏览器预览模式，幻灯片创建功能需在 PowerPoint 中使用）", "success");
-  }
-}
-
-async function handleSyncAll() {
-  if (!isPowerPoint) {
-    setStatus("同步功能需在 PowerPoint 中使用", "error");
-    return;
-  }
-
-  const markdown = editor.getValue().trim();
-  if (!markdown) {
-    setStatus("请先输入 Markdown 内容", "error");
-    return;
-  }
-
-  setStatus("同步全部幻灯片...", "rendering");
-  showLoading("同步全部幻灯片...");
-
-  try {
-    const progress = (msg: string) => {
-      setStatus(msg, "rendering");
-      showLoading(msg);
-    };
-
-    const result = await syncAllSlides(markdown, progress);
-
-    hideLoading();
-    const parts: string[] = [];
-    if (result.created > 0) parts.push(`创建 ${result.created}`);
-    if (result.updated > 0) parts.push(`更新 ${result.updated}`);
-    if (result.deleted > 0) parts.push(`删除 ${result.deleted}`);
-    if (result.unchanged > 0) parts.push(`未变 ${result.unchanged}`);
-    setStatus(`同步完成: ${parts.join(", ")} (共 ${result.totalSections} 张)`, "success");
-  } catch (err: any) {
-    console.error("Sync error:", err);
-    hideLoading();
-    setStatus(`同步失败: ${err.message || err}`, "error");
-  }
-}
-
-/** Load stored Markdown source from the current slide into the editor */
-async function handleLoadFromSlide() {
-  if (!isPowerPoint) {
-    setStatus("此功能需在 PowerPoint 中使用", "error");
-    return;
-  }
-
-  try {
-    const slideId = await getCurrentSlideId();
-    const source = loadSlideSource(slideId);
-    if (source) {
-      editor.setValue(source);
-      activeSourceSlideId = slideId;
-      // Visual feedback: flash the editor border
-      const el = editor.getContainer();
-      el.classList.remove("source-loaded");
-      void el.offsetWidth; // force reflow to restart animation
-      el.classList.add("source-loaded");
-      editor.focus();
-      hideNotification();
-      setStatus("已从幻灯片加载源内容，可编辑后重新渲染", "success");
-    } else {
-      setStatus("当前幻灯片没有 SlideMD 源内容", "error");
+    const expectedSlideId = scope === "current" ? (await workspace.current()).id : undefined;
+    if (draft.single && expectedSlideId !== draft.slideId) {
+      const ok = await confirmAction("所选幻灯片已更改", "将当前稿件页写入另一张幻灯片？原幻灯片保持不变。");
+      if (!ok) return;
     }
-  } catch (err: any) {
-    setStatus(`加载失败: ${err.message || err}`, "error");
-  }
-}
-
-/** Show the notification bar when a slide with stored source is detected */
-function showNotification() {
-  notificationBar.classList.add("visible");
-}
-
-function hideNotification() {
-  notificationBar.classList.remove("visible");
-}
-
-/** Check if the current slide has stored Markdown and show notification */
-async function checkCurrentSlideSource() {
-  if (!isPowerPoint) return;
-  try {
-    const slideId = await getCurrentSlideId();
-    if (slideId === activeSourceSlideId) {
-      hideNotification();
+    const result = await workspace.write({
+      markdown, scope, expectedSlideId, offset: navigation.offset(), options: getRenderOptions(), layout: settings.layout(),
+      progress: (message: string) => report(message, "progress"),
+      confirm: confirmAction,
+    });
+    if (result === "已取消写入") {
+      report(result);
       return;
     }
-    const source = loadSlideSource(slideId);
-    if (source) {
-      showNotification();
-    } else {
-      hideNotification();
-    }
+    draft.savedCopy(markdown, scope, navigation.count());
+    notification.hidden = true;
+    updateControls();
+    report(result, "success");
+  });
+}
 
-    const currentLayout = await getCurrentSlideLayout();
-    if (currentLayout) {
-      setSelectedLayoutType(currentLayout);
-      const layoutSelect = document.getElementById("slide-layout") as HTMLSelectElement;
-      if (layoutSelect) {
-        layoutSelect.value = currentLayout;
-      }
-    }
-  } catch {
-    hideNotification();
+byId("render-btn").onclick = () => write("current");
+syncButton.onclick = () => write("all");
+
+async function open(source: string, message: string, id: string | null = null) {
+  if (draft.dirty && !await confirmAction(
+    "替换当前稿件？", "还有未保存的修改。继续将替换编辑器中的内容，取消后可先导出 Markdown。", "替换稿件"
+  )) return;
+  await backups.flush();
+  editor.setValue(draft.open(source, id));
+  notification.hidden = true;
+  switchView("editor");
+  report(message);
+}
+
+async function menuAction(action: string) {
+  fileMenu.close();
+  if (action === "import") {
+    fileInput.value = "";
+    fileInput.click();
+    return;
   }
-}
-
-/** Debounced selection change handler */
-let selectionTimer: ReturnType<typeof setTimeout> | null = null;
-function onSelectionChanged() {
-  if (selectionTimer) clearTimeout(selectionTimer);
-  selectionTimer = setTimeout(() => checkCurrentSlideSource(), 300);
-}
-
-function initHeader() {
-  const header = document.getElementById("header-bar")!;
-  header.innerHTML = `
-    <div class="header-logo">${ICONS.logo}</div>
-    <span class="header-title">Slides MD</span>
-    <span class="header-badge">Markdown</span>
-  `;
-}
-
-function init() {
-  initFontManager();
-  initSourceStore();
-
-  preloadMathFonts()
-    .catch((e) => console.warn("Background font preload error:", e));
-
-  const toolbarContainer = document.getElementById("toolbar")!;
-  const editorContainer = document.getElementById("editor-container")!;
-  statusBar = document.getElementById("status-bar")!;
-  notificationBar = document.getElementById("source-notification")!;
-  loadingOverlay = document.getElementById("loading-overlay")!;
-  loadingText = document.getElementById("loading-text")!;
-
-  initHeader();
-
-  editor = createEditor(editorContainer);
-  setGlobalEditor(editor);
-
-  // Create slide navigator
-  const navigatorContainer = document.getElementById("slide-navigator-container")!;
-  navigator = createSlideNavigator(navigatorContainer, editor, handleSyncAll);
-
-  // Update navigator on content change
-  editor.onContentChange(() => {
-    navigator?.update(editor.getValue());
-  });
-
-  // Highlight active section on cursor move
-  editor.onCursorChange((offset) => {
-    const md = editor.getValue();
-    const sections = parseSlideSections(md);
-    for (let i = sections.length - 1; i >= 0; i--) {
-      if (offset >= sections[i].startOffset) {
-        navigator?.setActiveSection(i);
-        break;
+  await run(async () => {
+    switch (action) {
+      case "new": return open("", "已新建空白稿。");
+      case "backups": return backups.open();
+      case "sample": return open(sample, "已打开科研示例，可通过页码切换查看。");
+      case "export":
+        downloadMarkdown(draft.source);
+        report("已请求下载 Markdown，请确认文件已保存。");
+        return;
+      case "html": {
+        if (!draft.source.trim()) throw new Error("请先输入 Markdown。");
+        report("正在生成单文件 HTML 幻灯片…", "progress");
+        const warnings = await downloadHTML(draft.source, getRenderOptions());
+        if (warnings.length) report("已导出，请核对降级内容。" + warnings.join(" · "), "error");
+        else report("已请求下载 HTML 幻灯片，请确认文件已保存。");
+        return;
+      }
+      case "create":
+        await workspace.newSlide(settings.layout());
+        report("已新建幻灯片。稿件分页保持不变。", "success");
+        return;
+      case "current": {
+        const slide = await workspace.current();
+        if (slide.source === null) throw new Error("所选幻灯片没有可加载的源码。");
+        return open(slide.source, "单页模式下仅可写入当前页。请从文件菜单加载整稿后再同步。", slide.id);
+      }
+      case "all": {
+        const source = workspace.fullSource();
+        if (source === null) throw new Error("此演示文稿尚未保存整稿源码。");
+        return open(source, "已加载上次同步的整稿。");
       }
     }
   });
+}
 
-  createToolbar(toolbarContainer, {
-    onRender: handleRender,
-    onNewSlide: handleNewSlide,
-    onLoadFromSlide: handleLoadFromSlide,
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-action]")) {
+  button.onclick = () => menuAction(button.dataset.action!);
+}
+fileInput.onchange = () => {
+  const file = fileInput.files?.[0];
+  if (file) void run(async () => open(await readMarkdown(file), "已导入 " + file.name));
+};
+
+window.addEventListener("beforeunload", event => {
+  if (returning || (!draft.dirty && !busy)) return;
+  event.preventDefault();
+  event.returnValue = true;
+});
+
+const snapshot = () => ({
+  source: draft.source, offset: navigation.offset(), single: draft.single, settings: settings.snapshot(),
+});
+byId("expand").onclick = async () => {
+  let syncOnReturn = false;
+  await run(async () => {
+    report("请在独立窗口中编辑，完成后返回此处。", "progress");
+    const result = await openWriterWindow(snapshot(), connected, async revision => {
+      settings.restore(revision.settings);
+      editor.applyRevision(revision.source, revision.offset);
+      syncOnReturn = !!revision.sync && connected;
+    });
+    report(result === "submitted" ? "已从独立窗口接收修改。" : "已关闭独立窗口。");
   });
+  if (syncOnReturn) await write(draft.single ? "current" : "all");
+};
 
-  renderBtn = document.getElementById("render-btn") as HTMLButtonElement;
-
-  document.getElementById("notification-load-btn")
-    ?.addEventListener("click", handleLoadFromSlide);
-  document.getElementById("notification-dismiss")
-    ?.addEventListener("click", hideNotification);
-
-  if (isPowerPoint) {
+function enableFullScreen() {
+  const fullscreen = byId<HTMLButtonElement>("fullscreen");
+  fullscreen.hidden = !document.fullscreenEnabled;
+  fullscreen.onclick = async () => {
     try {
-      Office.context.document.addHandlerAsync(
-        Office.EventType.DocumentSelectionChanged,
-        onSelectionChanged
-      );
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
     } catch {
-      // Event handler not supported in this environment
+      report("此宿主限制全屏，可使用“专注”隐藏右侧预览。");
     }
-  }
-
-  setStatus(
-    isPowerPoint
-      ? "就绪"
-      : "就绪（浏览器预览模式，渲染功能需在 PowerPoint 中使用）"
-  );
+  };
+  document.addEventListener("fullscreenchange", () => {
+    fullscreen.setAttribute("aria-pressed", String(!!document.fullscreenElement));
+    fullscreen.title = document.fullscreenElement ? "退出全屏" : "全屏写作，Esc 退出";
+  });
 }
 
-Office.onReady((info) => {
-  isPowerPoint = info.host === Office.HostType.PowerPoint;
+function standalone() {
+  enableFullScreen();
+  byId("expand").hidden = true;
+  byId("save-md").hidden = byId("save-slides").hidden = false;
+  byId("save-md").onclick = () => menuAction("export");
+  byId("save-slides").onclick = () => menuAction("html");
+  for (const node of document.querySelectorAll<HTMLElement>("[data-office], .menu h3, #create-hint")) node.hidden = true;
+  byId("connection").textContent = "本地写作";
+  report("稿件仅在此窗口中编辑。请在关闭前保存 Markdown。");
+}
 
-  // Register ribbon command handlers (shared runtime)
-  try {
-    registerRibbonCommands();
-  } catch {
-    // Not in shared runtime or Office.actions not available
+async function initWriter() {
+  const office = new URLSearchParams(location.search).get("office") === "1";
+  const submit = byId<HTMLButtonElement>("writer-return");
+  const cancel = byId<HTMLButtonElement>("writer-cancel");
+  const sync = byId<HTMLButtonElement>("writer-sync");
+  document.title = "独立写作 · Slides MD";
+  enableFullScreen();
+  byId("connection").textContent = "独立写作";
+  byId("expand").hidden = byId("render-btn").hidden = syncButton.hidden = true;
+  // Avoid discarding an unreturned revision or changing the parent's document mode.
+  for (const button of document.querySelectorAll<HTMLElement>("[data-action], .menu h3, #create-hint")) {
+    if (!["export", "html"].includes(button.dataset.action ?? "")) button.hidden = true;
   }
+  byId("quick-start").hidden = true;
+  report("正在接收稿件…", "progress");
+  await run(async () => {
+    if (office) {
+      if (typeof Office === "undefined") {
+        await new Promise<void>((resolve, reject) => {
+          const script = byId("office-js");
+          const failed = () => reject(new Error("Office 加载失败。请返回原窗口。"));
+          const timer = window.setTimeout(failed, 15000);
+          script.addEventListener("load", () => { clearTimeout(timer); resolve(); }, { once: true });
+          script.addEventListener("error", failed, { once: true });
+        });
+      }
+      await Office.onReady();
+    }
+    const writer = await connectWriterWindow(office, initial => {
+      settings.restore(initial.settings);
+      editor.setValue(draft.open(initial.source, initial.single ? "writer" : null));
+      editor.jump(initial.offset);
+      if (draft.single) sync.textContent = "返回并写入";
+    });
+    const originalSettings = settings.snapshot();
+    submit.hidden = cancel.hidden = false;
+    sync.hidden = !office;
+    function finish(sync: boolean) {
+      void run(async () => {
+        returning = true;
+        try {
+          await writer.submit({ ...snapshot(), sync });
+        } catch (error) {
+          returning = false;
+          throw error;
+        }
+      });
+    }
+    submit.onclick = () => finish(false);
+    sync.onclick = () => finish(true);
+    cancel.onclick = () => run(async () => {
+      if ((draft.dirty || settings.snapshot() !== originalSettings) &&
+          !await confirmAction("放弃写作窗口中的修改？", "原窗口的稿件将保持不变。", "放弃修改")) return;
+      returning = true;
+      writer.cancel();
+    });
+    report("完成后返回原窗口。直接关闭会丢失本次修改。");
+  });
+}
 
-  init();
+if (!document.getElementById("office-js")) standalone();
+else if (isWriterWindow()) void initWriter();
+else connectOffice({
+  ready() {
+    connected = true;
+    byId("connection").textContent = "PowerPoint";
+    for (const button of document.querySelectorAll<HTMLButtonElement>("[data-office]")) button.disabled = false;
+    updateControls();
+    report("写入当前页会更新 PowerPoint 所选幻灯片。");
+    void inspectSelection();
+  },
+  issue: message => report(message, "error"),
+  selectionChanged: inspectSelection,
+  render: () => write("current"),
+  changeFont(key, name) {
+    if (busy || document.querySelector("dialog[open]")) return;
+    updateFontState({ [key]: name });
+    preview.style();
+    report("已选用 " + name + "。下次写入时生效。", "success");
+  },
 });

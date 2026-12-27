@@ -1,41 +1,237 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Slides MD</title>
-  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script async id="office-js" src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 </head>
 <body>
-  <div id="app">
-    <!-- Header -->
-    <div class="header-bar" id="header-bar"></div>
+  <main id="app" data-view="editor">
+    <header class="app-header">
+      <svg class="brand" width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+        <g stroke="currentColor" stroke-width="1.6" transform="translate(18 18)">
+          <ellipse rx="16" ry="6.6" transform="rotate(-48)"/>
+          <ellipse rx="16" ry="6.6" transform="rotate(-20)"/>
+          <ellipse rx="16" ry="6.6" transform="rotate(8)"/>
+          <ellipse rx="16" ry="6.6" transform="rotate(36)"/>
+        </g>
+      </svg>
+      <h1>Slides <em>MD</em></h1>
+      <button id="file-button" aria-haspopup="dialog"><i data-icon="file"></i>文件</button>
+      <button id="style-button" aria-haspopup="dialog"><i data-icon="settings"></i>排版</button>
+      <button id="expand" aria-label="独立写作窗口" title="在独立窗口中写作"><i data-icon="expand"></i></button>
+      <button id="fullscreen" hidden aria-label="全屏写作" title="全屏写作，Esc 退出" aria-pressed="false"><i data-icon="expand"></i></button>
+      <button id="writer-cancel" hidden title="关闭并放弃修改" aria-label="关闭并放弃修改"><i data-icon="close"></i></button>
+    </header>
 
-    <!-- Notification bar for detected SlideMD content -->
-    <div id="source-notification">
-      <span id="notification-text">检测到 SlideMD 源内容</span>
-      <button id="notification-load-btn">加载到编辑器</button>
-      <button class="dismiss" id="notification-dismiss">&times;</button>
+    <div id="source-notification" class="notice" hidden>
+      <span>所选幻灯片包含源码</span>
+      <button data-action="current" class="link">加载单页</button>
+      <button id="dismiss" title="忽略" aria-label="忽略"><i data-icon="close"></i></button>
     </div>
+    <nav aria-label="稿件分页">
+      <button id="outline" aria-haspopup="dialog" title="大纲与页序 (Ctrl+Shift+O)" aria-label="大纲与页序"><i data-icon="outline"></i></button>
+      <button id="previous" aria-label="上一页" title="上一页" disabled><i data-icon="previous"></i></button>
+      <div class="page-control">
+        <span id="page-count">1 / 1</span>
+        <span id="page-title">未命名</span>
+        <i data-icon="down"></i>
+        <select id="page-jump" aria-label="跳转到稿件页"></select>
+      </div>
+      <button id="next" aria-label="下一页" title="下一页" disabled><i data-icon="next"></i></button>
+      <button id="split" title="在光标位置插入分页符 ---"><i data-icon="plus"></i>分页</button>
+    </nav>
 
-    <!-- Main container with editor -->
-    <div id="main-container">
-      <!-- Slide navigator panel -->
-      <div id="slide-navigator-container"></div>
-      <div id="editor-container">
-        <!-- Loading overlay (shown during render) -->
-        <div class="loading-overlay" id="loading-overlay">
-          <div class="loading-spinner"></div>
-          <span class="loading-text" id="loading-text">渲染中...</span>
+    <section class="workspace" aria-label="编辑与预览">
+      <div class="pane-bar source-bar">
+        <div class="view-switch" aria-label="视图" role="group">
+          <button id="live-view" aria-pressed="true" aria-controls="editor-container" title="光标移出后自动排版">即时渲染</button>
+          <button id="edit-view" aria-pressed="false" aria-controls="editor-container">源码</button>
+          <button id="preview-view" aria-pressed="false" aria-controls="preview-container">预览</button>
+          <button id="focus-view" aria-pressed="false" aria-controls="preview-container" title="隐藏预览，居中写作">专注</button>
+        </div>
+        <h2>Manuscript</h2>
+        <button data-proof aria-controls="proof" aria-pressed="false" title="按幻灯片比例查看排版"><i data-icon="page"></i>幻灯片</button>
+        <div class="quick-tools">
+          <button id="insert-button" title="插入与格式" aria-label="插入与格式"><i data-icon="plus"></i></button>
+          <button id="bold" title="加粗 (Ctrl+B)" aria-label="加粗"><i data-icon="bold"></i></button>
+          <button id="formula" title="行内公式" aria-label="行内公式"><i data-icon="function"></i></button>
+          <span class="divider"></span>
+          <button id="undo" aria-label="撤销" title="撤销 (Ctrl+Z)" disabled><i data-icon="undo"></i></button>
+          <button id="redo" aria-label="重做" title="重做 (Ctrl+Y)" disabled><i data-icon="redo"></i></button>
         </div>
       </div>
+      <div class="pane-bar preview-bar">
+        <h2><em>Preview</em> 当前页预览</h2>
+        <button data-proof aria-controls="proof" aria-pressed="false" title="按幻灯片比例查看排版"><i data-icon="page"></i>幻灯片</button>
+        <span id="page-ratio"></span>
+      </div>
+      <div id="editor-container">
+        <div id="md-editor"></div>
+        <aside class="hint" id="quick-start">
+          <div class="plate small-plate" aria-hidden="true"><!-- surface --></div>
+          <h2>开始一份学术演示</h2>
+          <div id="editor-hint">
+            <button data-action="sample" class="link"><i data-icon="sample"></i>打开科研示例</button>
+            <button data-action="import" class="outline" id="quick-import"><i data-icon="upload"></i>导入文件</button>
+          </div>
+          <div class="inserts">
+            <h3>快速插入</h3>
+            <button data-snippet="heading"><strong>H₁</strong>一级标题<kbd>#</kbd></button>
+            <button data-snippet="formula"><strong>∑</strong>独立公式<kbd>$$</kbd></button>
+            <button data-snippet="table"><strong>⊞</strong>数据表格<kbd>| · | · |</kbd></button>
+          </div>
+          <span>用 <code>---</code> 单独一行分页</span>
+        </aside>
+      </div>
+      <div id="preview-container" tabindex="0" aria-label="当前页内容预览">
+        <article id="md-preview" hidden></article>
+        <div id="proof" hidden>
+          <div id="proof-page"><div id="proof-content"></div></div>
+          <div id="proof-controls">
+            <div role="group" aria-label="整稿模板">
+              <button data-theme="journal" aria-pressed="true">学术</button>
+              <button data-theme="industry" aria-pressed="false">工业</button>
+              <button data-theme="minimal" aria-pressed="false">极简</button>
+            </div>
+            <button id="proof-expand" title="放大预览" aria-label="放大预览" disabled><i data-icon="expand"></i></button>
+          </div>
+          <p id="proof-caption" aria-live="polite"></p>
+          <div id="proof-index" aria-label="稿件目录"></div>
+        </div>
+        <div id="welcome">
+          <figure>
+            <div class="plate" aria-hidden="true"><!-- surface --></div>
+            <figcaption><em>Fig. 1</em> &ensp; 双峰曲面 &ensp;·&ensp; Gaussian peaks</figcaption>
+          </figure>
+          <p>跟随光标，逐页预览</p>
+          <span>切换到「幻灯片」，检查公式、表格和分页。</span>
+          <button class="outline" data-guide aria-haspopup="dialog"><i data-icon="file"></i>写作指南</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="document-info">
+      <span id="draft-mode">整稿</span>
+      <span id="dirty" hidden>有修改</span>
+      <span id="characters">0 字符</span>
+      <span id="connection">浏览器预览</span>
     </div>
+    <footer>
+      <div class="actions">
+        <button id="sync" class="outline" data-office disabled><i data-icon="sync"></i>同步整稿</button>
+        <button id="render-btn" class="primary" data-office disabled title="将光标所在页写入 PowerPoint 所选幻灯片"><i data-icon="write"></i>写入当前页</button>
+        <button id="writer-return" class="outline" hidden>完成并返回</button>
+        <button id="writer-sync" class="primary" hidden>返回并同步</button>
+        <button id="save-md" class="outline" hidden><i data-icon="download"></i>保存稿件</button>
+        <button id="save-slides" class="primary" hidden><i data-icon="page"></i>导出 HTML</button>
+      </div>
+      <div id="status-bar" role="status" aria-live="polite">可编辑、预览和导出。在 PowerPoint 中打开即可写入。</div>
+    </footer>
+  </main>
 
-    <!-- Toolbar with controls -->
-    <div id="toolbar"></div>
+  <input id="import-file" type="file" accept=".md,.markdown,.txt,.tex,text/markdown,text/plain,application/x-tex" hidden>
+  <dialog id="zoom-dialog" aria-label="放大预览">
+    <header><h2>幻灯片预览</h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></header>
+    <div id="zoom-page"></div>
+  </dialog>
+  <dialog id="outline-dialog" aria-labelledby="outline-title">
+    <header><h2 id="outline-title">大纲与页序</h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></header>
+    <input type="search" placeholder="搜索标题、正文或页码" aria-label="搜索稿件页">
+    <ol></ol>
+    <small aria-live="polite"></small>
+  </dialog>
+  <dialog id="file-dialog" aria-labelledby="file-title">
+    <header><h2 id="file-title">文件</h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></header>
+    <div class="menu">
+      <button data-action="new"><i data-icon="file"></i>新建空白稿</button>
+      <button data-action="import"><i data-icon="upload"></i>导入 Markdown 或 LaTeX</button>
+      <button data-action="export"><i data-icon="download"></i>导出 Markdown</button>
+      <button data-action="html"><i data-icon="code"></i>导出单文件 HTML 幻灯片</button>
+      <button data-action="backups"><i data-icon="history"></i>本机备份</button>
+      <button data-action="sample"><i data-icon="sample"></i>打开科研示例</button>
+      <button data-guide aria-haspopup="dialog"><i data-icon="file"></i>写作指南与快捷键</button>
+      <h3>PowerPoint</h3>
+      <button data-action="current" data-office disabled><i data-icon="page"></i>加载所选页源码</button>
+      <button data-action="all" data-office disabled><i data-icon="copy"></i>加载整稿源码</button>
+      <button data-action="create" data-office disabled><i data-icon="plus"></i>新建 PPT 幻灯片</button>
+      <small id="create-hint"></small>
+    </div>
+  </dialog>
 
-    <!-- Status bar -->
-    <div id="status-bar"></div>
-  </div>
+  <dialog id="guide-dialog" aria-labelledby="guide-title">
+    <header><h2 id="guide-title">写作指南 <em>Field notes</em></h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></header>
+    <p>光标所在行显示源码，离开后自动排版。在公式中输入反斜杠和命令开头，用回车选中补全，再用 Tab 跳到下一个参数。</p>
+    <dl>
+      <dt>分页 · 单独一行</dt><dd>---</dd>
+      <dt>换行</dt><dd>[br]</dd>
+      <dt>一级标题</dt><dd># 研究方法</dd>
+      <dt>行内公式</dt><dd>$E = mc^2$</dd>
+      <dt>独立公式</dt><dd>$$\frac{a}{b}$$</dd>
+      <dt>化学反应</dt><dd>$\ce{2H2 + O2 -> 2H2O}$</dd>
+      <dt>引用公式</dt><dd>\tag{1}\label{eq}<br>\eqref{eq}</dd>
+      <dt>标记重点</dt><dd>==显著差异==</dd>
+      <dt>任务</dt><dd>- [x] 完成校准</dd>
+      <dt>查找与替换</dt><dd>Ctrl + F</dd>
+      <dt>大纲与页序</dt><dd>Ctrl + Shift + O</dd>
+      <dt>表格导航</dt><dd>Tab · Shift + Tab</dd>
+      <dt>插入链接</dt><dd>Ctrl + K</dd>
+      <dt>图片</dt><dd>粘贴截图或拖入图片</dd>
+      <dt>图表</dt><dd>点击表格后选择折线图或柱状图</dd>
+      <dt>图注 · 引用</dt><dd>: 结果 {#fig:exp}<br>@fig:exp</dd>
+      <dt>文献 · 引用</dt><dd>[@key]: 文献条目<br>[@key]</dd>
+      <dt>脚注</dt><dd>正文[^1]<br>[^1]: 补充说明</dd>
+      <dt>加粗 · 斜体</dt><dd>Ctrl + B · Ctrl + I</dd>
+      <dt>撤销 · 重做</dt><dd>Ctrl + Z · Ctrl + Y</dd>
+    </dl>
+    <p>「写入当前页」只提交光标所在页。「同步整稿」先列出将要更新的每一页。可以从「文件」找回上次写入的源码。</p>
+  </dialog>
+
+  <dialog id="style-dialog" aria-labelledby="style-title">
+    <header><h2 id="style-title">排版设置</h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></header>
+    <form id="style-form">
+      <fieldset id="themes">
+        <legend>幻灯片模板</legend>
+        <label><input type="radio" name="theme" value="journal"><span>Ag</span>学术</label>
+        <label><input type="radio" name="theme" value="industry"><span>Ag</span>工业</label>
+        <label><input type="radio" name="theme" value="minimal"><span>Ag</span>极简</label>
+      </fieldset>
+      <small>模板含整页底色，保留已有幻灯片对象。</small>
+      <div class="inline">
+        <label>写作字号 (px)<input type="number" id="editor-size" min="11" max="24" required></label>
+        <label>幻灯片字号 (pt)<input type="number" id="font-size" min="8" max="72" required></label>
+      </div>
+      <hr>
+      <label>中文字体<select id="zh-font-select"></select></label>
+      <label>英文字体<select id="en-font-select"></select></label>
+      <label>代码字体<select id="code-font-select"></select></label>
+      <div class="inline">
+        <label>文字颜色<input type="color" id="font-color"></label>
+        <label>页面比例<select id="page-format">
+          <option value="auto">自动匹配</option><option value="wide">宽屏 16:9</option><option value="standard">标准 4:3</option>
+        </select></label>
+      </div>
+      <small>无法读取页面尺寸时，自动模式按 16:9 排版。</small>
+      <div class="inline">
+        <label>新页版式<select id="slide-layout"></select></label>
+        <label>位图质量<select id="render-quality"></select></label>
+      </div>
+      <small>位图质量不影响矢量公式。实际排版以 PowerPoint 为准。</small>
+      <div class="dialog-actions">
+        <button type="button" data-close>取消</button>
+        <button class="primary" type="submit">应用设置</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="prompt-dialog" aria-labelledby="prompt-title" aria-describedby="prompt-details">
+    <h2 id="prompt-title"></h2>
+    <p id="prompt-details"></p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancel" autofocus>取消</button>
+      <button value="accept" class="primary" id="prompt-accept">确认</button>
+    </form>
+  </dialog>
 </body>
 </html>

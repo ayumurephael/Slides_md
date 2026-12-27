@@ -1,0 +1,52 @@
+#insert-dialog { width: min(406px, calc(100vw - 20px)); }
+#insert-dialog header button { color: var(--subtle); padding: 0; width: 32px; }
+#insert-dialog .insert-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+}
+#insert-dialog .insert-list button {
+  justify-content: flex-start;
+  padding-inline: 6px;
+  gap: 8px;
+  min-height: 35px;
+}
+#insert-dialog .insert-list span {
+  text-align: center;
+  color: var(--accent);
+  font: 600 17px/1 var(--serif);
+  min-width: 22px;
+}
+#insert-dialog [data-insert=italic] span { font-style: italic; }
+#insert-dialog [data-insert=underline] span { text-decoration: underline; }
+#insert-dialog [data-insert=strike] span { text-decoration: line-through; }
+#insert-dialog [data-insert=mark] span { background-color: #f8e7af; border-radius: 3px; }
+#insert-dialog kbd { margin-left: auto; color: var(--subtle); font: 12px var(--serif); }
+#insert-dialog > small {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+#insert-dialog form label { display: block; margin: 12px 0; }
+#insert-dialog form input {
+  display: block;
+  background-color: var(--wash);
+  border-color: var(--line);
+  margin-top: 6px;
+  width: 100%;
+  padding: 7px 10px;
+}
+#md-editor .cm-image-data {
+  font: 12px/1.6 var(--ui);
+  color: var(--forest);
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+@media (max-width: 365px) {
+  #insert-dialog { padding: 12px; }
+  #insert-dialog kbd { display: none; }
+  #insert-dialog .insert-list button { padding-inline: 2px; gap: 4px; }
+}

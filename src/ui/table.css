@@ -1,0 +1,53 @@
+#md-editor .cm-table-tools {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 2px;
+  background: var(--paper);
+  color: var(--forest);
+  overflow-x: auto;
+}
+#md-editor .cm-table-tools button {
+  padding: 0;
+  width: clamp(19px, 8.1cqw, 31px);
+  flex-shrink: 0;
+  min-height: 29px;
+  border-radius: 5px;
+}
+#md-editor .cm-table-tools svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#md-editor .cm-table-tools :is([data-table="column-before"], [data-table="left"], [data-table="line"]) {
+  margin-left: clamp(2px, 1.7cqw, 10px);
+}
+#md-editor .cm-table-tools [aria-pressed=true] { background: var(--tint); color: var(--accent); }
+#md-editor .cm-table-tools [data-table$="-delete"]:enabled:hover { color: var(--accent); background: var(--tint); }
+#md-editor .cm-table-tools span {
+  display: none;
+  color: var(--subtle);
+  font: 12px/1.6 var(--ui);
+  margin: 0 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#md-editor .cm-table-tools [role="status"] {
+  flex-basis: 100%;
+  padding: 3px 8px;
+  color: var(--accent);
+  text-align: center;
+}
+@container (min-width: 510px) {
+  #md-editor .cm-table-tools .table-position { display: block; }
+}
+@container (min-width: 660px) {
+  #md-editor .cm-table-tools .table-hint { display: block; }
+}

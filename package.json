@@ -1,44 +1,66 @@
 {
   "name": "slides-md",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "description": "PowerPoint Markdown Add-in with LaTeX math support",
   "scripts": {
-    "build": "webpack --mode production",
-    "dev": "webpack serve --mode development",
-    "start": "webpack serve --mode development",
-    "install-certs": "npx office-addin-dev-certs install",
-    "sideload": "npx office-toolbox sideload -m manifest.xml -a powerpoint",
-    "test": "jest"
+    "build": "node scripts/build.mjs",
+    "build:writer": "node scripts/writer.mjs",
+    "dev": "node scripts/build.mjs --serve",
+    "preview": "node scripts/preview.mjs",
+    "start": "node scripts/build.mjs --serve",
+    "install-certs": "office-addin-dev-certs install",
+    "validate:manifest": "jest --runInBand --runTestsByPath src/office/manifest.test.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "jest --runInBand",
+    "test:browser": "playwright test",
+    "check": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.10.2",
     "@codemirror/lang-markdown": "^6.5.0",
     "@codemirror/language": "^6.12.1",
     "@codemirror/language-data": "^6.5.2",
+    "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.5.4",
     "@codemirror/view": "^6.39.15",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/markdown": "^1.8.3",
+    "@mathjax/mathjax-mhchem-font-extension": "^4.1.3",
+    "@mathjax/mathjax-newcm-font": "^4",
+    "@mathjax/src": "^4",
+    "dompurify": "^3.5.2",
     "html2canvas": "^1.4.1",
-    "katex": "^0.16.11",
-    "markdown-it": "^14.1.0",
+    "katex": "^0.19.2",
+    "markdown-it": "^14.4.0",
+    "markdown-it-emoji": "^3.1.0",
+    "markdown-it-footnote": "^4.1.0",
     "markdown-it-ins": "^4.0.0",
-    "markdown-it-task-lists": "^2.1.1",
-    "markdown-it-texmath": "^1.0.0"
+    "markdown-it-mark": "^4.0.0",
+    "markdown-it-sub": "^2.0.0",
+    "markdown-it-sup": "^2.0.0",
+    "mermaid": "^11.17.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/jest": "^30.0.0",
     "@types/markdown-it": "^14.1.2",
     "@types/office-js": "^1.0.421",
-    "copy-webpack-plugin": "^12.0.2",
-    "css-loader": "^7.1.2",
-    "html-webpack-plugin": "^5.6.0",
+    "@xmldom/xmldom": "^0.9.12",
+    "esbuild": "^0.28.1",
     "jest": "^30.2.0",
     "office-addin-dev-certs": "^2.0.6",
-    "style-loader": "^4.0.0",
     "ts-jest": "^29.4.6",
-    "ts-loader": "^9.5.1",
-    "typescript": "^5.4.5",
-    "webpack": "^5.91.0",
-    "webpack-cli": "^5.1.4",
-    "webpack-dev-server": "^5.0.4"
+    "typescript": "^5.4.5"
+  },
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "overrides": {
+    "minimatch": "^11.0.8",
+    "glob": "^14.0.6",
+    "katex": "^0.19.2"
   }
 }

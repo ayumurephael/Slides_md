@@ -1,170 +1,93 @@
+import { parseSlideSections, type SlideSection } from "./sections";
+import type { Deck } from "./source-store";
+
+// A separator adds one line ending to the preceding section. Indentation and
+// trailing spaces can change Markdown semantics and are part of its identity.
+export function sectionKey(source: string): string {
+  return source.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+}
+
 /**
- * Sync engine — distributes markdown sections to PowerPoint slides.
- * Each --- separated section maps to one slide.
+ * Anchor unchanged sections in presentation order. Only reuse changed slots between
+ * anchors when the counts match. Ambiguous replacements become new pages instead.
  */
-
-import type { SlideIR, SlideMapping } from "../types/ir";
-import { parseMarkdown } from "./markdown-parser";
-import { transformTokens } from "./ast-transformer";
-import { djb2, fingerprintElement } from "./diff-engine";
-import { getRenderOptions } from "../fonts/font-manager";
-import { preloadMathFonts } from "./math-renderer";
-import {
-  saveSlideMapping,
-  loadSlideMapping,
-  saveFullSource,
-  saveSlideSource,
-  saveRenderState,
-  getAllSlideIds,
-} from "./source-store";
-import { buildSingleSlide, clearSlideMDShapesOnSlide } from "./slide-builder";
-import { insertSlideWithLayout, type LayoutType } from "./slide-layouts";
-
-export interface SyncResult {
-  totalSections: number;
-  created: number;
-  updated: number;
-  deleted: number;
-  unchanged: number;
-}
-
-type ProgressCallback = (msg: string) => void;
-
-/** Compute a fingerprint for an entire section (all elements combined) */
-function sectionFingerprint(slideIR: SlideIR): string {
-  const parts = slideIR.elements.map(fingerprintElement);
-  return djb2(parts.join("|"));
-}
-
-/** Split markdown by --- into raw section strings */
-function splitMarkdownSections(markdown: string): string[] {
-  return markdown.split(/^---$/m).map((s) => s.trim());
-}
-
-/** Sync all markdown sections to PowerPoint slides */
-export async function syncAllSlides(
-  markdown: string,
-  onProgress?: ProgressCallback
-): Promise<SyncResult> {
-  await preloadMathFonts();
-  const options = getRenderOptions();
-
-  onProgress?.("解析 Markdown...");
-  const rawSections = splitMarkdownSections(markdown);
-  // Parse each section independently
-  const slideIRs: SlideIR[] = rawSections.map((section) => {
-    const tokens = parseMarkdown(section);
-    const slides = transformTokens(tokens);
-    return { elements: slides.flatMap((s) => s.elements) };
+export function assignPages(
+  sources: string[], mapping: string[], existing: string[], read: (id: string) => string | null,
+  onReorder?: () => void,
+): (string | null)[] {
+  const order = new Map(existing.map((id, i) => [id, i]));
+  const old = mapping.map(id => {
+    const source = order.has(id) ? read(id) : null;
+    return source === null ? null : sectionKey(source);
   });
-
-  const totalSections = slideIRs.length;
-  const newFingerprints = slideIRs.map(sectionFingerprint);
-
-  onProgress?.("加载映射关系...");
-  const oldMapping = loadSlideMapping();
-  const existingSlideIds = await getAllSlideIds();
-  const existingSet = new Set(existingSlideIds);
-
-  // Validate old mapping — remove entries whose slides no longer exist
-  const validOldIds: (string | null)[] = [];
-  const validOldFingerprints: (string | null)[] = [];
-  if (oldMapping) {
-    for (let i = 0; i < oldMapping.sectionToSlideId.length; i++) {
-      const id = oldMapping.sectionToSlideId[i];
-      if (existingSet.has(id)) {
-        validOldIds.push(id);
-        validOldFingerprints.push(oldMapping.sectionFingerprints[i] ?? null);
-      } else {
-        validOldIds.push(null);
-        validOldFingerprints.push(null);
-      }
+  const slots = mapping.map((id, i) => old[i] === null ? null : id);
+  const next = sources.map(sectionKey);
+  let last = -1;
+  for (const id of slots) {
+    if (!id) continue;
+    const pos = order.get(id)!;
+    if (pos <= last) throw new Error("PowerPoint 中的页序已改变。请恢复原页序，或使用单页写入。");
+    last = pos;
+  }
+  // An outline reorder changes the generated content in each existing slot.
+  // Moving actual PPT slides would also move user-owned objects and notes.
+  if (next.length === old.length && slots.every(Boolean)) {
+    const displaced = new Set(old.filter((key, i) => next[i] !== key));
+    if (next.some((key, i) => key !== old[i] && displaced.has(key))) {
+      onReorder?.();
+      return slots;
     }
   }
-
-  const newSlideIds: string[] = [];
-  let created = 0, updated = 0, unchanged = 0, deleted = 0;
-
-  // Process each section
-  for (let i = 0; i < totalSections; i++) {
-    const slideIR = slideIRs[i];
-    const fp = newFingerprints[i];
-    const oldId = i < validOldIds.length ? validOldIds[i] : null;
-    const oldFp = i < validOldFingerprints.length ? validOldFingerprints[i] : null;
-
-    if (oldId && oldFp === fp) {
-      // Unchanged
-      onProgress?.(`幻灯片 ${i + 1}/${totalSections}: 无变化`);
-      newSlideIds.push(oldId);
-      unchanged++;
-    } else if (oldId) {
-      // Exists but changed — clear and rebuild
-      onProgress?.(`幻灯片 ${i + 1}/${totalSections}: 更新中...`);
-      await clearSlideMDShapesOnSlide(oldId);
-      const buildResult = await buildSingleSlide(slideIR, options, oldId, onProgress);
-      newSlideIds.push(oldId);
-      // Save per-slide render state
-      saveRenderState(oldId, {
-        fingerprints: slideIR.elements.map(fingerprintElement),
-        nextYs: buildResult.nextYs,
-        elementCount: slideIR.elements.length,
-        optionsHash: "",
-      });
-      await saveSlideSource(oldId, rawSections[i]);
-      updated++;
-    } else {
-      // New section — create slide
-      onProgress?.(`幻灯片 ${i + 1}/${totalSections}: 创建中...`);
-      const newId = await insertSlideWithLayout("blank", false)
-        ?? await PowerPoint.run(async (ctx) => {
-          ctx.presentation.slides.add();
-          await ctx.sync();
-          const slides = ctx.presentation.slides;
-          slides.load("items/id");
-          await ctx.sync();
-          return slides.items[slides.items.length - 1].id;
-        });
-      const buildResult = await buildSingleSlide(slideIR, options, newId, onProgress);
-      newSlideIds.push(newId);
-      saveRenderState(newId, {
-        fingerprints: slideIR.elements.map(fingerprintElement),
-        nextYs: buildResult.nextYs,
-        elementCount: slideIR.elements.length,
-        optionsHash: "",
-      });
-      await saveSlideSource(newId, rawSections[i]);
-      created++;
+  const result: (string | null)[] = sources.map(() => null);
+  let start = 0, oldStart = 0;
+  function fillGap(to: number, oldTo: number) {
+    if (to - start === oldTo - oldStart) {
+      for (let i = start; i < to; i++) result[i] = slots[oldStart + i - start];
     }
   }
-
-  // Delete excess slides (old mapping had more sections)
-  if (oldMapping) {
-    for (let i = totalSections; i < validOldIds.length; i++) {
-      const oldId = validOldIds[i];
-      if (oldId && existingSet.has(oldId)) {
-        onProgress?.(`删除多余幻灯片 ${i + 1}...`);
-        try {
-          await PowerPoint.run(async (ctx) => {
-            const slide = ctx.presentation.slides.getItem(oldId);
-            slide.delete();
-            await ctx.sync();
-          });
-          deleted++;
-        } catch (err) {
-          console.warn("Failed to delete slide:", oldId, err);
-        }
-      }
-    }
+  // Pin both ends before searching the interior. For [A, A] -> [B, A],
+  // the second A must remain on its own slide instead of claiming the first.
+  while (start < next.length && next[start] === old[start]) {
+    result[start] = slots[start];
+    start++;
+    oldStart++;
   }
+  let end = next.length, oldEnd = old.length;
+  while (end > start && oldEnd > oldStart && next[end - 1] === old[oldEnd - 1]) {
+    result[--end] = slots[--oldEnd];
+  }
+  for (let i = start; i < end; i++) {
+    const index = old.indexOf(next[i], oldStart);
+    if (index === -1 || index >= oldEnd) continue;
+    fillGap(i, index);
+    result[i] = slots[index];
+    oldStart = index + 1;
+    start = i + 1;
+  }
+  fillGap(end, oldEnd);
+  return result;
+}
 
-  // Save updated mapping
-  onProgress?.("保存映射关系...");
-  const newMapping: SlideMapping = {
-    sectionToSlideId: newSlideIds,
-    sectionFingerprints: newFingerprints,
-  };
-  await saveSlideMapping(newMapping);
-  await saveFullSource(markdown);
+/** A one-page edit must not discard other sections, including their exact separators. */
+export function patchDeck(deck: Deck, id: string, section: SlideSection): Deck | undefined {
+  const index = deck.ids.indexOf(id);
+  if (index < 0) return;
+  const sections = parseSlideSections(deck.source);
+  if (sections.length !== deck.ids.length) throw new Error("整稿与页面映射不一致，请先导出并核对原稿。");
+  const target = sections[index];
+  let body = section.source;
+  if (target.endOffset < deck.source.length && !body.endsWith("\n")) body += "\n";
+  const source = deck.source.slice(0, target.startOffset) + body + deck.source.slice(target.endOffset);
+  if (parseSlideSections(source).length !== deck.ids.length) {
+    throw new Error("此修改会更改分页，请在整稿模式下同步。");
+  }
+  return { ids: deck.ids, source };
+}
 
-  return { totalSections, created, updated, deleted, unchanged };
+export function insertionIndex(ids: string[], targets: (string | null)[], i: number): number {
+  // Prefer the next stable anchor, otherwise follow the previous mapped page.
+  const next = targets.slice(i + 1).find(id => id);
+  if (next) return ids.indexOf(next);
+  const previous = targets[i - 1];
+  return previous ? ids.indexOf(previous) + 1 : ids.length;
 }

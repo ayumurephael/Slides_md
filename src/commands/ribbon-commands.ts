@@ -1,66 +1,33 @@
-/**
- * Ribbon command handlers for the SlideMD custom tab.
- * Shared runtime: these functions access the same global state as the taskpane.
- */
-import { setZhFont, setEnFont } from "../fonts/font-manager";
-import { renderMarkdownIncremental } from "../core/slide-builder";
-import { getGlobalEditorValue } from "../ui/editor-state";
+import { preferred } from "../fonts/font-catalog";
 
-export async function ribbonRender(): Promise<void> {
-  const markdown = getGlobalEditorValue().trim();
-  if (!markdown) return;
+const zh = {
+  NotoSerifSC: preferred.zh,
+  MSYaHei: "微软雅黑", SimSun: "宋体", SimHei: "黑体", KaiTi: "楷体",
+  FangSong: "仿宋", STZhongSong: "华文中宋", STKaiTi: "华文楷体", STSong: "华文宋体",
+};
+const en = {
+  AnthropicSerif: preferred.en,
+  Calibri: "Calibri", Arial: "Arial", TimesNewRoman: "Times New Roman", Verdana: "Verdana",
+  Georgia: "Georgia", Tahoma: "Tahoma", SegoeUI: "Segoe UI", Cambria: "Cambria",
+};
 
-  try {
-    await renderMarkdownIncremental(markdown);
-  } catch (err) {
-    console.error("Ribbon render error:", err);
-  }
-}
+export type RibbonFont = "selectedZhFont" | "selectedEnFont";
 
-// Chinese font setters
-export function setZhFont_微软雅黑() { setZhFont("微软雅黑"); }
-export function setZhFont_宋体() { setZhFont("宋体"); }
-export function setZhFont_黑体() { setZhFont("黑体"); }
-export function setZhFont_楷体() { setZhFont("楷体"); }
-export function setZhFont_仿宋() { setZhFont("仿宋"); }
-export function setZhFont_华文中宋() { setZhFont("华文中宋"); }
-export function setZhFont_华文楷体() { setZhFont("华文楷体"); }
-export function setZhFont_华文宋体() { setZhFont("华文宋体"); }
-
-// English font setters
-export function setEnFont_Calibri() { setEnFont("Calibri"); }
-export function setEnFont_Arial() { setEnFont("Arial"); }
-export function setEnFont_TimesNewRoman() { setEnFont("Times New Roman"); }
-export function setEnFont_Verdana() { setEnFont("Verdana"); }
-export function setEnFont_Georgia() { setEnFont("Georgia"); }
-export function setEnFont_Tahoma() { setEnFont("Tahoma"); }
-export function setEnFont_SegoeUI() { setEnFont("Segoe UI"); }
-export function setEnFont_Cambria() { setEnFont("Cambria"); }
-
-/** Register all ribbon command handlers with Office.actions */
-export function registerRibbonCommands(): void {
-  // Render
-  Office.actions.associate("RenderToSlide", async () => {
-    await ribbonRender();
-  });
-
-  // Chinese fonts
-  Office.actions.associate("SetZhFont_MSYaHei", () => { setZhFont_微软雅黑(); });
-  Office.actions.associate("SetZhFont_SimSun", () => { setZhFont_宋体(); });
-  Office.actions.associate("SetZhFont_SimHei", () => { setZhFont_黑体(); });
-  Office.actions.associate("SetZhFont_KaiTi", () => { setZhFont_楷体(); });
-  Office.actions.associate("SetZhFont_FangSong", () => { setZhFont_仿宋(); });
-  Office.actions.associate("SetZhFont_STZhongSong", () => { setZhFont_华文中宋(); });
-  Office.actions.associate("SetZhFont_STKaiTi", () => { setZhFont_华文楷体(); });
-  Office.actions.associate("SetZhFont_STSong", () => { setZhFont_华文宋体(); });
-
-  // English fonts
-  Office.actions.associate("SetEnFont_Calibri", () => { setEnFont_Calibri(); });
-  Office.actions.associate("SetEnFont_Arial", () => { setEnFont_Arial(); });
-  Office.actions.associate("SetEnFont_TimesNewRoman", () => { setEnFont_TimesNewRoman(); });
-  Office.actions.associate("SetEnFont_Verdana", () => { setEnFont_Verdana(); });
-  Office.actions.associate("SetEnFont_Georgia", () => { setEnFont_Georgia(); });
-  Office.actions.associate("SetEnFont_Tahoma", () => { setEnFont_Tahoma(); });
-  Office.actions.associate("SetEnFont_SegoeUI", () => { setEnFont_SegoeUI(); });
-  Office.actions.associate("SetEnFont_Cambria", () => { setEnFont_Cambria(); });
+/** Route all actions to the pane controller, including its write lock and diagnostics. */
+export function registerRibbonCommands(
+  render: () => Promise<void>,
+  changeFont: (key: RibbonFont, name: string) => void,
+): void {
+  const register = (name: string, run: () => void | Promise<void>) => {
+    Office.actions.associate(name, async (event: Office.AddinCommands.Event) => {
+      try {
+        await run();
+      } finally {
+        event.completed();
+      }
+    });
+  };
+  register("RenderToSlide", render);
+  for (const [id, name] of Object.entries(zh)) register("SetZhFont_" + id, () => changeFont("selectedZhFont", name));
+  for (const [id, name] of Object.entries(en)) register("SetEnFont_" + id, () => changeFont("selectedEnFont", name));
 }

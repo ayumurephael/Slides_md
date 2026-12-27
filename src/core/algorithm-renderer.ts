@@ -1,293 +1,113 @@
 import katex from "katex";
-import html2canvas from "html2canvas";
-import {
-  getRenderScale,
-  getRenderQuality,
-  HTML2CANVAS_OPTIONS,
-  canvasToBase64Raw,
-  pixelsToPoints,
-  autoCropCanvas,
-} from "./render-config";
+import { encodeCanvas, type Media, rasterScale, renderCache } from "./media";
+import { getRenderScale } from "./render-config";
 
-export interface AlgorithmRenderResult {
-  base64: string; // raw base64 (no data URL prefix)
-  widthPt: number;
-  heightPt: number;
+const COMMANDS = new Map([
+  ["If", "if"], ["ElsIf", "else if"], ["Else", "else"], ["EndIf", "end if"],
+  ["For", "for"], ["ForAll", "for all"], ["EndFor", "end for"],
+  ["While", "while"], ["EndWhile", "end while"], ["Repeat", "repeat"], ["Until", "until"],
+  ["Function", "function"], ["EndFunction", "end function"],
+  ["Procedure", "procedure"], ["EndProcedure", "end procedure"],
+  ["Require", "Require:"], ["Ensure", "Ensure:"], ["Return", "return"], ["State", ""],
+]);
+
+function escapeText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-const cache = new Map<string, AlgorithmRenderResult>();
-
-/**
- * Render LaTeX algorithm/algorithmic pseudocode to a PNG image.
- *
- * Uses a lightweight built-in renderer that parses common algorithmic
- * commands (\State, \If, \For, \While, \Function, \Return, etc.)
- * and produces styled HTML, then rasterises via html2canvas.
- */
-export async function renderAlgorithm(
-  code: string,
-  fontSize: number = 16
-): Promise<AlgorithmRenderResult> {
-  const cacheKey = `${code}|${fontSize}`;
-  const cached = cache.get(cacheKey);
-  if (cached) return cached;
-
-  const html = algorithmToHTML(code, fontSize);
-  const result = await htmlToPng(html);
-  cache.set(cacheKey, result);
-  return result;
-}
-
-/* ------------------------------------------------------------------ */
-/*  LaTeX algorithmic → HTML converter                                */
-/* ------------------------------------------------------------------ */
-
-/** Render a LaTeX math fragment to HTML via KaTeX (inline mode) */
-function renderMathInline(tex: string): string {
-  try {
-    return katex.renderToString(tex.trim(), {
-      displayMode: false,
-      throwOnError: false,
-      output: "html",
-      strict: false,
-      trust: true,
-    });
-  } catch {
-    return `<code>${tex}</code>`;
-  }
-}
-
-/**
- * Process inline math ($...$) and \textbf{}, \textit{} within a text
- * fragment, returning an HTML string.
- */
-function processInlineFormatting(text: string): string {
-  // Replace $...$ with KaTeX-rendered HTML
-  let result = text.replace(/\$([^$]+)\$/g, (_, tex) => renderMathInline(tex));
-  // \textbf{...}
-  result = result.replace(/\\textbf\{([^}]*)}/g, "<b>$1</b>");
-  // \textit{...}
-  result = result.replace(/\\textit\{([^}]*)}/g, "<i>$1</i>");
-  // \texttt{...}
-  result = result.replace(/\\texttt\{([^}]*)}/g, '<code style="font-family:Consolas,monospace;background:#f0f0f0;padding:0 3px;border-radius:2px;">$1</code>');
-  return result;
-}
-
-/**
- * Parse LaTeX algorithmic commands into structured HTML.
- * Supports: \State, \If, \ElsIf, \Else, \EndIf, \For, \EndFor,
- * \While, \EndWhile, \Function, \EndFunction, \Return, \Require,
- * \Ensure, \Comment, \caption, line numbers.
- */
-function algorithmToHTML(code: string, fontSize: number): string {
-  // Strip outer \begin{algorithm}...\end{algorithm} wrapper if present
-  let body = code.trim();
-  let caption = "";
-
-  const captionMatch = body.match(/\\caption\{([^}]*)}/);
-  if (captionMatch) {
-    caption = captionMatch[1];
-    body = body.replace(captionMatch[0], "");
-  }
-
-  body = body
-    .replace(/\\begin\{algorithm\}(\[.*?\])?/g, "")
-    .replace(/\\end\{algorithm\}/g, "")
-    .replace(/\\begin\{algorithmic\}(\[.*?\])?/g, "")
-    .replace(/\\end\{algorithmic\}/g, "")
-    .trim();
-
-  const lines = body.split("\n").map((l) => l.trim()).filter(Boolean);
-  let indent = 0;
-  let lineNum = 0;
-  const htmlLines: string[] = [];
-
-  for (const line of lines) {
-    const result = parseLine(line, indent);
-    if (result.indentBefore !== undefined) indent = Math.max(0, result.indentBefore);
-    lineNum++;
-    const pad = indent * 24;
-    const numSpan = `<span class="algo-linenum">${lineNum}</span>`;
-    htmlLines.push(
-      `<div class="algo-line" style="padding-left:${pad}px">${numSpan}${result.html}</div>`
-    );
-    if (result.indentAfter !== undefined) indent = Math.max(0, result.indentAfter);
-  }
-
-  const captionHTML = caption
-    ? `<div class="algo-caption"><b>Algorithm:</b> ${processInlineFormatting(caption)}</div>`
-    : "";
-
-  return `<div class="algo-container" style="font-size:${fontSize}pt;font-family:'Segoe UI','微软雅黑',sans-serif;line-height:1.7;padding:16px 20px;background:#fff;border:1px solid #ccc;border-radius:4px;display:inline-block;">
-${captionHTML}
-<div class="algo-body">${htmlLines.join("\n")}</div>
-</div>
-<style>
-.algo-caption { font-size:${fontSize}pt; margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid #ddd; }
-.algo-line { white-space:pre-wrap; position:relative; min-height:1.7em; }
-.algo-linenum { display:inline-block; width:28px; color:#999; text-align:right; margin-right:12px; font-size:0.85em; user-select:none; }
-.algo-kw { color:#0033b3; font-weight:bold; }
-.algo-fn { color:#6a3e7e; }
-.algo-comment { color:#8c8c8c; font-style:italic; }
-</style>`;
-}
-
-interface ParsedLine {
-  html: string;
-  indentBefore?: number;
-  indentAfter?: number;
-}
-
-function kw(word: string): string {
-  return `<span class="algo-kw">${word}</span>`;
-}
-
-function parseLine(line: string, currentIndent: number): ParsedLine {
-  // \Require / \Ensure (preconditions)
-  let m: RegExpMatchArray | null;
-  if ((m = line.match(/^\\Require\s+(.*)/))) {
-    return { html: `${kw("Require:")} ${processInlineFormatting(m[1])}` };
-  }
-  if ((m = line.match(/^\\Ensure\s+(.*)/))) {
-    return { html: `${kw("Ensure:")} ${processInlineFormatting(m[1])}` };
-  }
-  // \Function{Name}{params}
-  if ((m = line.match(/^\\Function\{([^}]*)}\{([^}]*)}/))) {
-    return {
-      html: `${kw("function")} <span class="algo-fn">${m[1]}</span>(${processInlineFormatting(m[2])})`,
-      indentAfter: currentIndent + 1,
-    };
-  }
-  if (/^\\EndFunction/.test(line)) {
-    return { html: kw("end function"), indentBefore: currentIndent - 1 };
-  }
-  // \Procedure{Name}{params}
-  if ((m = line.match(/^\\Procedure\{([^}]*)}\{([^}]*)}/))) {
-    return {
-      html: `${kw("procedure")} <span class="algo-fn">${m[1]}</span>(${processInlineFormatting(m[2])})`,
-      indentAfter: currentIndent + 1,
-    };
-  }
-  if (/^\\EndProcedure/.test(line)) {
-    return { html: kw("end procedure"), indentBefore: currentIndent - 1 };
-  }
-  // \If{condition}
-  if ((m = line.match(/^\\If\{(.*)}/))) {
-    return {
-      html: `${kw("if")} ${processInlineFormatting(m[1])} ${kw("then")}`,
-      indentAfter: currentIndent + 1,
-    };
-  }
-  if ((m = line.match(/^\\ElsIf\{(.*)}/))) {
-    return {
-      html: `${kw("else if")} ${processInlineFormatting(m[1])} ${kw("then")}`,
-      indentBefore: currentIndent - 1,
-      indentAfter: currentIndent,
-    };
-  }
-  if (/^\\Else/.test(line)) {
-    return {
-      html: kw("else"),
-      indentBefore: currentIndent - 1,
-      indentAfter: currentIndent,
-    };
-  }
-  if (/^\\EndIf/.test(line)) {
-    return { html: kw("end if"), indentBefore: currentIndent - 1 };
-  }
-  // \For{condition}
-  if ((m = line.match(/^\\For\{(.*)}/))) {
-    return {
-      html: `${kw("for")} ${processInlineFormatting(m[1])} ${kw("do")}`,
-      indentAfter: currentIndent + 1,
-    };
-  }
-  if ((m = line.match(/^\\ForAll\{(.*)}/))) {
-    return {
-      html: `${kw("for all")} ${processInlineFormatting(m[1])} ${kw("do")}`,
-      indentAfter: currentIndent + 1,
-    };
-  }
-  if (/^\\EndFor/.test(line)) {
-    return { html: kw("end for"), indentBefore: currentIndent - 1 };
-  }
-  // \While{condition}
-  if ((m = line.match(/^\\While\{(.*)}/))) {
-    return {
-      html: `${kw("while")} ${processInlineFormatting(m[1])} ${kw("do")}`,
-      indentAfter: currentIndent + 1,
-    };
-  }
-  if (/^\\EndWhile/.test(line)) {
-    return { html: kw("end while"), indentBefore: currentIndent - 1 };
-  }
-  // \Repeat / \Until
-  if (/^\\Repeat/.test(line)) {
-    return { html: kw("repeat"), indentAfter: currentIndent + 1 };
-  }
-  if ((m = line.match(/^\\Until\{(.*)}/))) {
-    return {
-      html: `${kw("until")} ${processInlineFormatting(m[1])}`,
-      indentBefore: currentIndent - 1,
-    };
-  }
-  // \Return
-  if ((m = line.match(/^\\Return\s*(.*)/))) {
-    return { html: `${kw("return")} ${processInlineFormatting(m[1])}` };
-  }
-  // \State (general statement)
-  if ((m = line.match(/^\\State\s*(.*)/))) {
-    let content = m[1];
-    // Handle \Comment{...} at end of line
-    const commentMatch = content.match(/\\Comment\{([^}]*)}/);
-    let comment = "";
-    if (commentMatch) {
-      comment = ` <span class="algo-comment">▷ ${commentMatch[1]}</span>`;
-      content = content.replace(commentMatch[0], "");
+/** Only literal markup generated here and untrusted-mode KaTeX reach the capture surface. */
+function formatInline(text: string): string {
+  const pattern = /\$([^$\n]+)\$|\\(textbf|textit|texttt|Comment)\{([^{}]*)\}|\\(?:gets|leftarrow)\b/g;
+  let html = "";
+  let start = 0;
+  for (const match of text.matchAll(pattern)) {
+    html += escapeText(text.slice(start, match.index));
+    start = match.index! + match[0].length;
+    if (match[1]) {
+      html += katex.renderToString(match[1].trim(), {
+        output: "html", trust: false, throwOnError: false, strict: false, maxSize: 50, maxExpand: 500,
+      });
+    } else {
+      const content = escapeText(match[3] ?? "");
+      switch (match[2]) {
+        case "textbf": html += `<b>${content}</b>`; break;
+        case "textit": html += `<i>${content}</i>`; break;
+        case "texttt": html += `<code>${content}</code>`; break;
+        case "Comment": html += `<i style="color:#536579">▷ ${content}</i>`; break;
+        default: html += "←";
+      }
     }
-    // Handle \gets (←)
-    content = content.replace(/\\gets/g, "←");
-    content = content.replace(/\\leftarrow/g, "←");
-    return { html: processInlineFormatting(content.trim()) + comment };
   }
-  // \Comment standalone
-  if ((m = line.match(/^\\Comment\{([^}]*)}/))) {
-    return { html: `<span class="algo-comment">▷ ${m[1]}</span>` };
-  }
-  // Fallback: render as-is with inline formatting
-  let fallback = line.replace(/\\gets/g, "←").replace(/\\leftarrow/g, "←");
-  return { html: processInlineFormatting(fallback) };
+  return html + escapeText(text.slice(start));
 }
 
-/* ------------------------------------------------------------------ */
-/*  HTML → PNG rasterisation                                          */
-/* ------------------------------------------------------------------ */
+function keyword(value: string): string {
+  return value ? `<b style="color:#154c91">${value}</b>` : "";
+}
 
-async function htmlToPng(html: string): Promise<AlgorithmRenderResult> {
-  const scale = getRenderScale();
-  const quality = getRenderQuality();
+function statement(command: string, args: string): string {
+  const label = keyword(COMMANDS.get(command) ?? "");
+  const name = /^(?:Function|Procedure)$/.test(command) && args.match(/^\{([^{}]*)}\s*\{(.*)}$/);
+  if (name) return `${label} <span style="color:#794982">${escapeText(name[1])}</span>(${formatInline(name[2])})`;
+  const suffix = /^(If|ElsIf)$/.test(command) ? "then" : /^(For|ForAll|While)$/.test(command) ? "do" : "";
+  const body = formatInline(command && command !== "State" ? args.replace(/^\{(.*)}$/, "$1") : args);
+  return [label, body, keyword(suffix)].filter(Boolean).join(" ");
+}
 
+export function formatAlgorithm(code: string): string {
+  if (!code.trim() || code.length > 32_768) throw new Error("伪代码为空或过长");
+  const lines = code.replace(/\\(?:begin|end)\{algorithm(?:ic)?\}(?:\[[^\]\n]*\])?/g, "").split(/\r?\n/);
+  const rows: string[] = [];
+  let indent = 0;
+  let caption = "";
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const title = line.match(/^\\caption\{(.*)}$/);
+    if (title) {
+      caption = `<div style="border-bottom:1px solid #bbcad8;padding-bottom:6px;margin-bottom:8px"><b>Algorithm</b> ${formatInline(title[1])}</div>`;
+      continue;
+    }
+    const prefix = line.match(/^\\([a-zA-Z]+)\s*/);
+    const command = prefix && COMMANDS.has(prefix[1]) ? prefix[1] : "";
+    if (/^(End|Else|ElsIf|Until)/.test(command)) indent = Math.max(0, indent - 1);
+    const html = statement(command, command && prefix ? line.slice(prefix[0].length) : line);
+    rows.push(`<div style="display:flex"><span style="width:2em;text-align:right;color:#65758a;margin-right:0.9em">${rows.length + 1}</span><span style="padding-left:${indent * 1.2}em">${html}</span></div>`);
+    if (/^(If|ElsIf|Else|For|ForAll|While|Repeat|Function|Procedure)$/.test(command)) indent++;
+    if (indent > 32 || rows.length > 250) throw new Error("伪代码层级过深或行数过多");
+  }
+  if (!rows.length) throw new Error("伪代码没有可渲染的语句");
+  return caption + rows.join("");
+}
+
+export async function renderAlgorithm(code: string, fontSize = 16): Promise<Media> {
+  if (!Number.isFinite(fontSize) || fontSize <= 0 || fontSize > 256) throw new Error("伪代码字号无效");
+  const requested = getRenderScale();
+  const key = `algorithm:${fontSize}:${requested}:${code}`;
+  const cached = renderCache.get(key);
+  if (cached) return cached;
+  const html = formatAlgorithm(code);
+  const { default: html2canvas } = await import("html2canvas");
   const container = document.createElement("div");
-  container.style.cssText = "position:absolute;left:-9999px;top:0;background:white;";
+  container.style.cssText = `position:absolute;left:-10000px;top:0;width:max-content;max-width:900px;
+    overflow-wrap:anywhere;padding:14px 20px;background:white;color:#182839;border:1px solid #bbcad8;
+    font:${fontSize}pt/1.7 'Segoe UI','Microsoft YaHei',sans-serif;`;
+  container.setAttribute("aria-hidden", "true");
   container.innerHTML = html;
   document.body.appendChild(container);
-
   try {
+    container.getBoundingClientRect(); // trigger layout before awaiting actually used fonts
+    await document.fonts.ready;
+    const width = Math.max(container.offsetWidth, container.scrollWidth);
+    const height = Math.max(container.offsetHeight, container.scrollHeight);
     const canvas = await html2canvas(container, {
-      ...HTML2CANVAS_OPTIONS,
-      scale,
+      backgroundColor: "#fff", logging: false, allowTaint: false, width, height,
+      scale: rasterScale(width, height, requested),
     });
-    const croppedCanvas = autoCropCanvas(canvas);
-    const raw = canvasToBase64Raw(croppedCanvas, quality);
-    const widthPt = pixelsToPoints(croppedCanvas.width, scale);
-    const heightPt = pixelsToPoints(croppedCanvas.height, scale);
-
-    return { base64: raw, widthPt, heightPt };
+    const result: Media = { kind: "png", data: encodeCanvas(canvas), widthPt: width * 0.75, heightPt: height * 0.75 };
+    renderCache.set(key, result);
+    return result;
   } finally {
-    document.body.removeChild(container);
+    container.remove();
   }
-}
-
-export function clearAlgorithmCache(): void {
-  cache.clear();
 }

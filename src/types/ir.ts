@@ -32,12 +32,16 @@ export interface ParagraphElement {
 export interface ListElement {
   type: "list";
   ordered: boolean;
+  start?: number;
   items: ListItem[];
 }
 
 export interface ListItem {
   runs: InlineRun[];
-  children?: ListElement;
+  children?: ListElement | TaskListElement;
+  /** Ordered continuation for complex items. A single nested list uses children instead. */
+  blocks?: SlideElement[];
+  checked?: boolean;
 }
 
 export interface CodeBlockElement {
@@ -67,9 +71,8 @@ export interface TaskListElement {
   items: TaskListItem[];
 }
 
-export interface TaskListItem {
+export interface TaskListItem extends ListItem {
   checked: boolean;
-  runs: InlineRun[];
 }
 
 export type AdmonitionType = "NOTE" | "TIP" | "IMPORTANT" | "WARNING" | "CAUTION";
@@ -94,9 +97,10 @@ export interface TableElement {
   type: "table";
   headers: InlineRun[][];
   rows: InlineRun[][][];
+  aligns?: ("left" | "center" | "right" | null)[];
 }
 
-export type InlineRun = TextRun | InlineMathRun | InlineCodeRun | LinkRun | InlineImageRun | ExplicitBreakRun | HtmlRun;
+export type InlineRun = TextRun | InlineMathRun | InlineCodeRun | LinkRun | InlineImageRun | ExplicitBreakRun;
 
 export interface TextRun {
   type: "text";
@@ -105,6 +109,8 @@ export interface TextRun {
   italic?: boolean;
   underline?: boolean;
   strikethrough?: boolean;
+  highlight?: boolean;
+  script?: "sup" | "sub";
 }
 
 export interface ExplicitBreakRun {
@@ -134,13 +140,10 @@ export interface InlineImageRun {
   alt: string;
 }
 
-export interface HtmlRun {
-  type: "html";
-  html: string;
-}
-
 /** 渲染选项 */
 export interface RenderOptions {
+  theme?: "journal" | "industry" | "minimal";
+  pageFormat?: "auto" | "wide" | "standard";
   fontFamily: string; // CSS font-family string (e.g. '"Calibri", "微软雅黑"')
   fontSize: number; // points
   fontColor: string; // hex e.g. "#000000"
@@ -159,16 +162,3 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
   zhFontFamily: "微软雅黑",
   enFontFamily: "Calibri",
 };
-
-/** Mapping between markdown sections and PowerPoint slide IDs */
-export interface SlideMapping {
-  sectionToSlideId: string[];      // index = markdown section index, value = slide ID
-  sectionFingerprints: string[];   // per-section fingerprint for change detection
-}
-
-/** 数学公式渲染结果 */
-export interface MathRenderResult {
-  base64: string; // data:image/png;base64,...
-  widthPt: number;
-  heightPt: number;
-}

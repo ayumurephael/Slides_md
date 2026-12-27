@@ -4,8 +4,11 @@ import type {
   SlideElement,
   InlineRun,
   TextRun,
+  TableElement,
   ListItem,
   ListElement,
+  TaskListElement,
+  TaskListItem,
   AdmonitionType,
 } from "../types/ir";
 
@@ -13,8 +16,9 @@ import type {
  * Transform markdown-it token stream into SlideIR[].
  * Uses `---` (hr) as slide separator.
  */
-export function transformTokens(tokens: Token[]): SlideIR[] {
+export function transformTokens(tokens: Token[], expandToc = false): SlideIR[] {
   const slides: SlideIR[] = [];
+  const toc = new Set<SlideElement>();
   let currentElements: SlideElement[] = [];
 
   function pushSlide() {
@@ -23,8 +27,14 @@ export function transformTokens(tokens: Token[]): SlideIR[] {
   }
 
   let i = 0;
+  let noteNumber: number | undefined;
   while (i < tokens.length) {
     const token = tokens[i];
+    if (token.type === "footnote_open") {
+      const number = token.meta.id + 1;
+      if (tokens[i + 1]?.type === "paragraph_open") noteNumber = number;
+      else currentElements.push({ type: "paragraph", runs: [{ type: "text", text: "[" + number + "]", bold: true }] });
+    }
 
     if (token.type === "hr") {
       pushSlide();
@@ -44,7 +54,18 @@ export function transformTokens(tokens: Token[]): SlideIR[] {
     if (token.type === "paragraph_open") {
       const inlineToken = tokens[i + 1];
       const runs = inlineToken ? parseInlineRuns(inlineToken.children || []) : [];
-      currentElements.push({ type: "paragraph", runs });
+      if (noteNumber !== undefined) {
+        runs.unshift({ type: "text", text: "[" + noteNumber + "] ", bold: true });
+        noteNumber = undefined;
+      }
+      const single = runs.length === 1 ? runs[0] : undefined;
+      if (single?.type === "inline_image") {
+        currentElements.push({ type: "image", src: single.src, alt: single.alt });
+      } else {
+        const paragraph: SlideElement = { type: "paragraph", runs };
+        if (expandToc && /^\[toc\]$/i.test(inlineToken?.content.trim()) && single?.type === "text") toc.add(paragraph);
+        currentElements.push(paragraph);
+      }
       i += 3;
       continue;
     }
@@ -99,19 +120,9 @@ export function transformTokens(tokens: Token[]): SlideIR[] {
     }
 
     if (token.type === "bullet_list_open" || token.type === "ordered_list_open") {
-      const ordered = token.type === "ordered_list_open";
-      const closeType = ordered ? "ordered_list_close" : "bullet_list_close";
-      // Detect task list (markdown-it-task-lists adds class="contains-task-list")
-      const isTaskList = token.attrGet("class")?.includes("task-list") ?? false;
-      if (isTaskList && !ordered) {
-        const result = parseTaskList(tokens, i + 1);
-        currentElements.push(result.element);
-        i = result.nextIndex + 1;
-      } else {
-        const result = parseList(tokens, i + 1, closeType, ordered);
-        currentElements.push(result.element);
-        i = result.nextIndex + 1;
-      }
+      const result = parseList(tokens, i);
+      currentElements.push(result.element);
+      i = result.nextIndex + 1;
       continue;
     }
 
@@ -135,18 +146,6 @@ export function transformTokens(tokens: Token[]): SlideIR[] {
       continue;
     }
 
-    if (token.type === "html_block") {
-      const htmlContent = token.content.trim();
-      if (htmlContent) {
-        currentElements.push({
-          type: "paragraph",
-          runs: [{ type: "html", html: htmlContent }],
-        });
-      }
-      i++;
-      continue;
-    }
-
     i++;
   }
 
@@ -155,95 +154,59 @@ export function transformTokens(tokens: Token[]): SlideIR[] {
     pushSlide();
   }
 
-  return slides;
-}
-
-const EXPLICIT_BREAK_PATTERN = /\[br\]/gi;
-
-function processTextWithExplicitBreaks(text: string, bold?: boolean, italic?: boolean, underline?: boolean, strikethrough?: boolean): InlineRun[] {
-  const runs: InlineRun[] = [];
-  const parts = text.split(EXPLICIT_BREAK_PATTERN);
-  
-  for (let i = 0; i < parts.length; i++) {
-    if (parts[i].length > 0) {
-      runs.push({
-        type: "text",
-        text: parts[i],
-        bold: bold || undefined,
-        italic: italic || undefined,
-        underline: underline || undefined,
-        strikethrough: strikethrough || undefined,
-      });
-    }
-    if (i < parts.length - 1) {
-      runs.push({ type: "explicit_break" });
+  if (toc.size) {
+    const headings = slides.flatMap(s => s.elements).filter(el => el.type === "heading");
+    if (headings.length) {
+      for (const slide of slides) {
+        slide.elements = slide.elements.map(el => toc.has(el)
+          ? { type: "list", ordered: false, items: headings.map(h => ({ runs: h.runs })) } : el);
+      }
     }
   }
-  
-  return runs;
+  return slides;
 }
 
 /** Parse inline tokens into InlineRun[] */
 function parseInlineRuns(children: Token[]): InlineRun[] {
   const runs: InlineRun[] = [];
-  let bold = false;
-  let italic = false;
-  let underline = false;
-  let strikethrough = false;
+  let bold = 0, italic = 0, underline = 0, strikethrough = 0, highlight = 0;
+  const scripts: TextRun["script"][] = [];
   let linkHref: string | null = null;
 
   for (const child of children) {
     switch (child.type) {
-      case "strong_open":
-        bold = true;
+      case "footnote_ref":
+        runs.push({ type: "text", text: "[" + (child.meta.id + 1) + "]", script: "sup" });
         break;
-      case "strong_close":
-        bold = false;
-        break;
-      case "em_open":
-        italic = true;
-        break;
-      case "em_close":
-        italic = false;
-        break;
-      case "ins_open":
-        underline = true;
-        break;
-      case "ins_close":
-        underline = false;
-        break;
-      case "s_open":
-        strikethrough = true;
-        break;
-      case "s_close":
-        strikethrough = false;
-        break;
+      case "mark_open": highlight++; break;
+      case "mark_close": highlight--; break;
+      case "sup_open": scripts.push("sup"); break;
+      case "sub_open": scripts.push("sub"); break;
+      case "sup_close":
+      case "sub_close": scripts.pop(); break;
+      case "strong_open": bold++; break;
+      case "strong_close": bold--; break;
+      case "em_open": italic++; break;
+      case "em_close": italic--; break;
+      case "ins_open": underline++; break;
+      case "ins_close": underline--; break;
+      case "s_open": strikethrough++; break;
+      case "s_close": strikethrough--; break;
       case "link_open":
         linkHref = child.attrGet("href") || "";
         break;
       case "link_close":
         linkHref = null;
         break;
+      case "emoji":
       case "text":
-        if (linkHref !== null) {
-          const linkText = child.content;
-          if (EXPLICIT_BREAK_PATTERN.test(linkText)) {
-            const parts = linkText.split(EXPLICIT_BREAK_PATTERN);
-            for (let i = 0; i < parts.length; i++) {
-              if (parts[i].length > 0) {
-                runs.push({ type: "link", href: linkHref, text: parts[i] });
-              }
-              if (i < parts.length - 1) {
-                runs.push({ type: "explicit_break" });
-              }
-            }
-          } else {
-            runs.push({ type: "link", href: linkHref, text: linkText });
-          }
-        } else {
-          const textRuns = processTextWithExplicitBreaks(child.content, bold, italic, underline, strikethrough);
-          runs.push(...textRuns);
-        }
+        if (!child.content) break;
+        if (linkHref !== null) runs.push({ type: "link", href: linkHref, text: child.content });
+        else runs.push({
+          type: "text", text: child.content, bold: bold > 0 || undefined, italic: italic > 0 || undefined,
+          underline: underline > 0 || undefined, strikethrough: strikethrough > 0 || undefined,
+          highlight: highlight > 0 || undefined, script: scripts[scripts.length - 1],
+        });
         break;
       case "softbreak":
         runs.push({ type: "text", text: "\n" });
@@ -268,67 +231,49 @@ function parseInlineRuns(children: Token[]): InlineRun[] {
         });
         break;
       case "html_inline":
-        runs.push({ type: "html", html: child.content });
         break;
       default:
-        if (child.content) {
-          const defaultRuns = processTextWithExplicitBreaks(child.content, bold, italic, underline, strikethrough);
-          runs.push(...defaultRuns);
-        }
-        break;
+        if (child.content) runs.push({ type: "text", text: child.content });
     }
   }
   return runs;
 }
 
-/** Parse list tokens */
-function parseList(
-  tokens: Token[],
-  start: number,
-  closeType: string,
-  ordered: boolean
-): { element: ListElement; nextIndex: number } {
+/** One recursive parser for numbered lists, bullets, tasks, and mixtures of them. */
+function parseList(tokens: Token[], start: number): {
+  element: ListElement | TaskListElement;
+  nextIndex: number;
+} {
+  const ordered = tokens[start].type === "ordered_list_open";
+  const closeType = ordered ? "ordered_list_close" : "bullet_list_close";
   const items: ListItem[] = [];
-  let i = start;
-
+  let i = start + 1;
   while (i < tokens.length && tokens[i].type !== closeType) {
-    if (tokens[i].type === "list_item_open") {
-      i++;
-      const itemRuns: InlineRun[] = [];
-      let childList: ListElement | undefined;
-
-      while (i < tokens.length && tokens[i].type !== "list_item_close") {
-        if (tokens[i].type === "paragraph_open") {
-          const inlineToken = tokens[i + 1];
-          if (inlineToken) {
-            itemRuns.push(...parseInlineRuns(inlineToken.children || []));
-          }
-          i += 3;
-        } else if (
-          tokens[i].type === "bullet_list_open" ||
-          tokens[i].type === "ordered_list_open"
-        ) {
-          const subOrdered = tokens[i].type === "ordered_list_open";
-          const subClose = subOrdered ? "ordered_list_close" : "bullet_list_close";
-          const sub = parseList(tokens, i + 1, subClose, subOrdered);
-          childList = sub.element;
-          i = sub.nextIndex + 1;
-        } else {
-          i++;
-        }
-      }
-
-      items.push({ runs: itemRuns, children: childList });
-      i++; // skip list_item_close
-    } else {
-      i++;
+    const token = tokens[i++];
+    if (token.type !== "list_item_open") continue;
+    const item: ListItem = { runs: [] };
+    if (typeof token.meta?.checked === "boolean") item.checked = token.meta.checked;
+    // Retain every continuation block, including display math and fenced code.
+    // A sole sublist keeps the compact shape used by existing slide fingerprints.
+    if (tokens[i]?.type === "paragraph_open" && tokens[i + 1]?.type === "inline") {
+      item.runs = parseInlineRuns(tokens[i + 1].children ?? []);
+      i += 3;
     }
+    const body = i;
+    while (i < tokens.length && !(tokens[i].type === "list_item_close" && tokens[i].level === token.level)) i++;
+    if (i > body) {
+      const blocks = transformTokens(tokens.slice(body, i)).flatMap(s => s.elements);
+      if (blocks.length === 1 && (blocks[0].type === "list" || blocks[0].type === "task_list")) item.children = blocks[0];
+      else if (blocks.length) item.blocks = blocks;
+    }
+    items.push(item);
+    i++;
   }
-
-  return {
-    element: { type: "list", ordered, items },
-    nextIndex: i,
-  };
+  if (!ordered && items.length && items.every((item): item is TaskListItem => item.checked !== undefined)) {
+    return { element: { type: "task_list", items }, nextIndex: i };
+  }
+  const first = ordered ? Number(tokens[start].attrGet("start") ?? 1) : undefined;
+  return { element: { type: "list", ordered, items, start: first }, nextIndex: i };
 }
 
 /** Parse blockquote tokens */
@@ -366,18 +311,19 @@ function parseTable(
   start: number
 ): { element: SlideElement; nextIndex: number } {
   const headers: InlineRun[][] = [];
+  const aligns: NonNullable<TableElement["aligns"]> = [];
   const rows: InlineRun[][][] = [];
   let i = start;
   let inHead = false;
-  let inBody = false;
+
   let currentRow: InlineRun[][] = [];
 
   while (i < tokens.length && tokens[i].type !== "table_close") {
     const t = tokens[i];
     if (t.type === "thead_open") { inHead = true; i++; continue; }
     if (t.type === "thead_close") { inHead = false; i++; continue; }
-    if (t.type === "tbody_open") { inBody = true; i++; continue; }
-    if (t.type === "tbody_close") { inBody = false; i++; continue; }
+
+
     if (t.type === "tr_open") { currentRow = []; i++; continue; }
     if (t.type === "tr_close") {
       if (inHead) {
@@ -390,6 +336,11 @@ function parseTable(
       continue;
     }
     if (t.type === "th_open" || t.type === "td_open") {
+      if (t.type === "th_open") {
+        const style = t.attrGet("style");
+        aligns.push(style === "text-align:left" ? "left" : style === "text-align:center" ? "center" :
+          style === "text-align:right" ? "right" : null);
+      }
       const inline = tokens[i + 1];
       const runs = inline ? parseInlineRuns(inline.children || []) : [];
       currentRow.push(runs);
@@ -400,53 +351,10 @@ function parseTable(
   }
 
   return {
-    element: { type: "table", headers, rows },
+    element: { type: "table", headers, rows, aligns },
     nextIndex: i,
   };
 }
-
-/** Parse task list (- [ ] / - [x]) */
-function parseTaskList(
-  tokens: Token[],
-  start: number
-): { element: SlideElement; nextIndex: number } {
-  const items: { checked: boolean; runs: InlineRun[] }[] = [];
-  let i = start;
-
-  while (i < tokens.length && tokens[i].type !== "bullet_list_close") {
-    if (tokens[i].type === "list_item_open") {
-      const checked = tokens[i].attrGet("class")?.includes("task-list-item-checked") ?? false;
-      i++;
-      const itemRuns: InlineRun[] = [];
-      while (i < tokens.length && tokens[i].type !== "list_item_close") {
-        if (tokens[i].type === "paragraph_open") {
-          const inlineToken = tokens[i + 1];
-          if (inlineToken?.children) {
-            // Skip the checkbox input token if present
-            const children = inlineToken.children.filter(
-              (c) => !(c.type === "html_inline" && c.content.includes('type="checkbox"'))
-            );
-            itemRuns.push(...parseInlineRuns(children));
-          }
-          i += 3;
-        } else {
-          i++;
-        }
-      }
-      items.push({ checked, runs: itemRuns });
-      i++; // skip list_item_close
-    } else {
-      i++;
-    }
-  }
-
-  return {
-    element: { type: "task_list", items },
-    nextIndex: i,
-  };
-}
-
-const ADMONITION_TYPES = new Set(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]);
 
 /** Try to convert a blockquote into an admonition if it starts with [!TYPE] */
 function tryParseAdmonition(bq: SlideElement): SlideElement | null {
@@ -470,6 +378,7 @@ function tryParseAdmonition(bq: SlideElement): SlideElement | null {
     modifiedRuns[0] = { ...firstRun, text: remainingText };
   } else {
     modifiedRuns.shift();
+    if (modifiedRuns[0]?.type === "text" && modifiedRuns[0].text === "\n") modifiedRuns.shift();
   }
 
   // Build the admonition content
