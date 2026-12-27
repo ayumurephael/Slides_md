@@ -16,11 +16,20 @@ jobs:
       - run: npm run check
       - run: npm run build:writer
       - run: npm run build:hosted
-      - name: Validate Windows installer and packaged manifest
+      - name: Exercise setup, upgrade, rollback and uninstall on an isolated Windows runner
         shell: powershell
-        run: .\release\Slides-MD-Windows\Manage-SlidesMD.ps1 -Action Install -WhatIf
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: .\scripts\test-installer.ps1
       - run: npm run test:browser
       - run: npm audit --audit-level=high
+      - uses: actions/upload-artifact@v4
+        if: github.repository == 'ayumurephael/Slides_md' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: windows-site
+          path: release/site
+          if-no-files-found: error
+          retention-days: 2
   publish:
     if: github.repository == 'ayumurephael/Slides_md' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: windows
@@ -36,13 +45,13 @@ jobs:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run build:hosted
+          name: windows-site
+          path: release/site
+      - name: Check installer before publishing the tested files
+        working-directory: release/site
+        run: sha256sum --check Slides-MD-Setup.exe.sha256
       - uses: actions/upload-pages-artifact@v4
         with:
           path: release/site

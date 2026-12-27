@@ -64,9 +64,17 @@ npm audit
 
 ### 在 PowerPoint 中启动
 
-推荐使用 [HTTPS 托管版](https://ayumurephael.github.io/Slides_md/)。[下载 Windows 包](https://ayumurephael.github.io/Slides_md/Slides-MD-Windows.zip)，退出 PowerPoint 并解压。运行 Install.cmd 后重新打开 PowerPoint，在「开始 → 加载项 → 开发人员加载项」中选择 Slides MD，再从功能区点击「打开编辑器」。日常打开不需要 Node.js、本机服务或开发证书。若单位限制脚本或开发人员加载项，请让管理员分发 [HTTPS 清单](https://ayumurephael.github.io/Slides_md/manifest.xml)。
+推荐使用 [HTTPS 托管版](https://ayumurephael.github.io/Slides_md/)。使用 Windows 版 Microsoft 365 PowerPoint，安装器依赖 .NET Framework 4.x。日常使用直接打开 PowerPoint，无需启动器、Node.js、本机服务或开发证书。
 
-网页随已通过测试的 main 分支部署更新。清单有更新时，下载新包并运行 Update.cmd。Status.cmd 检查注册，Rollback.cmd 仅回退本机清单，Remove.cmd 移除当前用户的托管版注册。切换版本前先导出未提交的 Markdown。两种注册共用一个插件 ID，请先移除原注册。不同网站地址的偏好和备份分开保存。
+**安装器尚未签名**，Windows 可能提示「未知发布者」。如果系统拦截，或单位限制开发人员加载项，请由管理员分发 [HTTPS 清单](https://ayumurephael.github.io/Slides_md/manifest.xml)。无需更改脚本执行策略或关闭系统保护。
+
+1. 下载 [Windows 图形安装器](https://ayumurephael.github.io/Slides_md/Slides-MD-Setup.exe)。可用 `Get-FileHash .\Slides-MD-Setup.exe -Algorithm SHA256` 对照[发布文件的 SHA-256 校验值](https://ayumurephael.github.io/Slides_md/Slides-MD-Setup.exe.sha256)。校验值用于核对文件，不能证明发布者身份。
+2. 先导出未提交的 Markdown，保存文稿并完全退出 PowerPoint。若已注册本地开发版，请先从原项目移除开发版注册。两版共用一个加载项 ID，偏好和本机备份按网站地址分别保存。
+3. 运行 `Slides-MD-Setup.exe`，为当前 Windows 用户安装。重新打开一份演示文稿，从「开始 → 加载项 → 开发人员加载项」选择 Slides MD。此后从功能区 **Slides MD → 打开编辑器** 进入。
+
+网页会随通过测试的 `main` 分支更新。清单版本变更时，下载新版安装器并选择更新。也可在安装器中移除托管版注册，或回退到上一份本机清单。回退清单不会回退网站代码。
+
+[完整 ZIP 包](https://ayumurephael.github.io/Slides_md/Slides-MD-Windows.zip)包含同一图形安装器、部署清单、许可及兼容原流程的管理脚本。脚本受本机执行策略限制。
 
 ### 本地开发与切回
 
@@ -91,7 +99,7 @@ npm run build
 
 示例域名需要替换成实际部署域名，不带路径和结尾斜线。发布前需用目标母版、企业网络、典型文稿和支持的 Office 版本执行[验收清单](docs/verification.md)。当前交付范围不含账户、支付或上架。
 
-`npm run build:hosted` 将指定仓库的 GitHub Pages 静态站点和本机安装包写入 release/site。PR 只运行测试。发布作业只上传该目录。若托管版本出现回归，用经复核的修复或回退提交重新发布，并重启 PowerPoint。
+在 Windows 上运行 `npm run build:hosted`，生成 GitHub Pages 站点、HTTPS 清单、图形安装器、SHA-256 校验值及完整 ZIP 包，输出到 `release/site`。GitHub Actions 在 `windows-latest` 构建并验证。PR 仅验证，通过测试的 `main` 分支由 Ubuntu 发布作业部署同一份构建产物。若网站出现回归，用经复核的修复或回退提交重新发布，并重启 PowerPoint。
 
 ## 数据与联网
 

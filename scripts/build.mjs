@@ -49,7 +49,8 @@ const config = {
           cp(join(root, "LICENSE"), join(dist, "LICENSE.txt")),
           cp(join(root, "assets"), join(dist, "assets"), { recursive: true }),
           writeFile(join(dist, "taskpane.html"), html),
-          writeFile(join(dist, "manifest.xml"), manifest),
+          // Keep published receipt hashes stable across checkout line endings.
+          writeFile(join(dist, "manifest.xml"), hosted ? manifest.replace(/\r?\n/g, "\r\n") : manifest),
           writeFile(join(dist, "index.html"), '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=./taskpane.html">'),
         ]);
         // Production builds remove only obsolete hashed esbuild outputs.

@@ -68,8 +68,13 @@ $existing = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($key)
 $registered = $null
 if ($existing) {
     try {
-        $registered = $existing.GetValue($id)
-        if ($null -ne $existing.GetValue("{$id}")) { throw 'A different Slides MD registration already exists.' }
+        $names = $existing.GetValueNames()
+        if ($names -contains "{$id}") { throw 'A different Slides MD registration already exists.' }
+        if ($names -contains $id) {
+            if ($existing.GetValueKind($id) -ne [Microsoft.Win32.RegistryValueKind]::String) { throw 'Unexpected registration type.' }
+            $registered = $existing.GetValue($id)
+            if ($null -eq $registered) { throw 'Registration changed. Please retry.' }
+        }
     } finally { $existing.Dispose() }
 }
 if ($null -ne $registered -and $registered -ine $file) {
@@ -89,6 +94,7 @@ if ($installed) {
     Write-Output 'Slides MD hosted edition is not registered.'
 }
 if ($Action -eq 'Status') { return }
+if ($Action -eq 'Update' -and -not $installed) { throw 'No installed manifest. Choose Install first.' }
 if ($Action -eq 'Remove') {
     if (-not $installed) { return }
     if (-not $PSCmdlet.ShouldProcess($file, 'Unregister this hosted copy only')) { return }
@@ -106,6 +112,7 @@ $inputPath = if ($Action -eq 'Rollback') { $prior } else { Join-Path $PSScriptRo
 $next = Read-HostedManifest $inputPath
 if ($installed -and $Action -ne 'Rollback' -and $old.Version -gt $next.Version) { throw 'Use Rollback to revert the manifest.' }
 if ($installed -and (Get-FileHash -LiteralPath $file).Hash -eq (Get-FileHash -LiteralPath $inputPath).Hash) { Write-Output 'Manifest is current.'; return }
+if ($installed -and $Action -eq 'Install') { throw 'Already installed. Choose Update instead.' }
 if (-not $PSCmdlet.ShouldProcess($file, "$Action Slides MD $($next.Version) from $site")) { return }
 [IO.Directory]::CreateDirectory($dir) | Out-Null
 if ($installed) {
