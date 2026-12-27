@@ -148,8 +148,11 @@ test("insertion dialog and shortcuts retain the selection and reject unsafe link
   await page.click("#insert-button");
   await page.screenshot({ path: info.outputPath("insert-menu.png"), animations: "disabled" });
   await page.click('[data-insert="italic"]');
-  await expect(editor).toContainText("*研究数据*");
+  await expect(editor).toHaveText("*研究数据*");
+  // The insert dialog restores focus in its asynchronous close handler.
+  await expect(editor).toBeFocused();
   await page.keyboard.press("Control+i");
+  await expect(editor).toHaveText("研究数据");
   await page.keyboard.press("Control+k");
   await expect(page.locator("#insert-link-label")).toHaveValue("研究数据");
   await page.fill("#insert-link-url", "javascript:alert(1)");
@@ -157,7 +160,8 @@ test("insertion dialog and shortcuts retain the selection and reject unsafe link
   await expect(page.locator("#insert-dialog")).toBeVisible();
   await page.fill("#insert-link-url", "https://example.org");
   await page.click("#insert-dialog [type=submit]");
-  await expect(editor).toContainText("[研究数据](https://example.org/)");
+  await expect(editor).toHaveText("[研究数据](https://example.org/)");
+  await expect(editor).toBeFocused();
   await page.keyboard.press("Control+z");
   await expect(editor).toHaveText("研究数据");
 });
