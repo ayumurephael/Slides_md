@@ -143,7 +143,12 @@ async function file(page, action) {
 }
 
 async function edit(page, text) {
-  await page.locator(".cm-content").focus();
+  // Closing a modal dispatches "close" asynchronously. Wait for the pane to
+  // unlock CodeMirror before sending real keyboard input to the focused page.
+  const editor = page.locator('#app:not([inert]) .cm-content[contenteditable="true"]');
+  await expect(editor).toBeVisible();
+  await editor.focus();
+  await expect(editor).toBeFocused();
   await page.keyboard.press("Control+End");
   await page.keyboard.insertText(text);
 }
@@ -223,7 +228,10 @@ test("local backups are opt-in and single-page recovery cannot silently write to
   await enabled.check();
   await close.click();
   await edit(page, " revised");
+  await expect(page.locator(".cm-content")).toHaveText("first revised");
+  await expect(page.locator("#dirty")).toBeVisible();
   await file(page, "new");
+  await expect(page.locator("#prompt-title")).toHaveText("替换当前稿件？");
   await page.click("#prompt-accept");
   await expect(page.locator("#quick-start")).toBeVisible();
   await file(page, "backups");
