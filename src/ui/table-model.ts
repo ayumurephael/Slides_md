@@ -13,6 +13,7 @@ interface Cell {
 }
 interface Row {
   source: string;
+  offset: number;
   cells: Cell[];
 }
 interface Table {
@@ -43,7 +44,7 @@ export function readRow(source: string, offset = 0): Row | undefined {
     cells.push({ raw, from, to: from + value.length, end: offset + end });
     start = end + 1;
   }
-  return { source, cells };
+  return { source, offset, cells };
 }
 
 function validHeader(text: string, next: string) {
@@ -139,6 +140,20 @@ function rowSource(cells: string[], original = "") {
   return indent + "|" + cells.join("|") + "|";
 }
 
+/** GFM pads short rows visually. Selecting a synthetic trailing cell must
+ * never select and overwrite the previous measurement. */
+export function visitCell(row: Row, column: number): TransactionSpec {
+  if (column < row.cells.length) return { selection: selectCell(row, column), scrollIntoView: true };
+  const raw = row.cells.map(c => c.raw);
+  while (raw.length <= column) raw.push("  ");
+  const insert = rowSource(raw, row.source);
+  return {
+    changes: { from: row.offset, to: row.offset + row.source.length, insert },
+    selection: selectCell(readRow(insert, row.offset)!, column), scrollIntoView: true,
+    annotations: isolateHistory.of("full"), userEvent: "input.table",
+  };
+}
+
 export function moveCell(cursor: TableCursor, backwards: boolean): TransactionSpec | undefined {
   const { rows, row, col } = cursor;
   let next = row;
@@ -148,12 +163,12 @@ export function moveCell(cursor: TableCursor, backwards: boolean): TransactionSp
     if (row === 0) return;
     next = row === 2 ? 0 : row - 1;
     column = rows[next].cells.length - 1;
-  } else if (!backwards && col === rows[row].cells.length - 1) {
+  } else if (!backwards && col === cursor.width - 1) {
     next = row === 0 ? 2 : row + 1;
     column = 0;
   } else column += backwards ? -1 : 1;
   if (next >= rows.length) return editTable({ ...cursor, col: column }, "row-after");
-  return { selection: selectCell(rows[next], column), scrollIntoView: true };
+  return visitCell(rows[next], column);
 }
 
 export function canEdit({ rows, width, row }: TableCursor, action: TableAction) {
@@ -178,7 +193,14 @@ export function editTable(cursor: TableCursor, action: TableAction): Transaction
       break;
     }
     case "row-delete":
-      if (row === 0) lines[0] = lines.splice(2, 1)[0];
+      if (row === 0) {
+        lines[0] = lines.splice(2, 1)[0];
+        const cells = rows[2].cells.map(c => c.raw);
+        if (cells.length < width) {
+          while (cells.length < width) cells.push("  ");
+          lines[0] = rowSource(cells, lines[0]);
+        }
+      }
       else {
         lines.splice(row, 1);
         if (row === lines.length) row = row === 2 ? 0 : row - 1;

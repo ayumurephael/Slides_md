@@ -10,6 +10,7 @@ import { resolveEquationReferences } from "./equation-references";
 import { normalizeLatexInput } from "./latex-input";
 import { transformTokens } from "./ast-transformer";
 import { protectTablePipes } from "./table-pipes";
+import { publicSource } from "./public-content";
 import { previewHTML } from "./preview-html";
 import type { SlideIR } from "../types/ir";
 
@@ -19,6 +20,42 @@ const parser = new MarkdownIt({ html: false, linkify: true })
 
 parser.core.ruler.before("block", "table_pipes", state => {
   state.src = protectTablePipes(state.src);
+});
+
+interface TableOverflow {
+  line: number;
+  expected: number;
+  actual: number;
+}
+
+export class TableOverflowError extends Error {
+  constructor(readonly rows: TableOverflow[]) {
+    const { line, expected, actual } = rows[0];
+    super("第 " + line + " 行有 " + actual + " 列，表头只有 " + expected + " 列。请补齐表头或转义单元格中的竖线。");
+  }
+}
+
+// GFM deliberately truncates extra cells. Check the untruncated source for
+// every row actually recognized as a table, after math/code pipes have been
+// protected. Mapping the parser's own tokens avoids guessing at code blocks,
+// continuation paragraphs and tables nested in lists and block quotes.
+parser.core.ruler.after("block", "table_width", state => {
+  const check = state.env.checkRow as ((row: number, expected: number, actual: number) => void) | undefined;
+  if (!check || !state.src.includes("|")) return;
+  let columns = 0;
+  let lines: string[] | undefined;
+  for (const [i, token] of state.tokens.entries()) {
+    if (token.type === "table_open") columns = 0;
+    else if (token.type === "th_open") columns++;
+    else if (token.type === "tr_open" && token.map && state.tokens[i + 1]?.type === "td_open") {
+      lines ??= state.src.split("\n");
+      const row = token.map[0];
+      const line = lines[row].replace(/^(?:[ \t]*>[ \t]?)+/, "").trim();
+      const cells = line.split(/(?<!\\)\|/);
+      const actual = cells.length - Number(cells[0] === "") - Number(cells[cells.length - 1] === "");
+      if (actual > columns) check(row, columns, actual);
+    }
+  }
 });
 
 // Run after real links but before text escapes have been merged. Validation of
@@ -105,24 +142,34 @@ parser.block.ruler.before("fence", "display_math", (state, first, end, silent) =
 }, { alt: ["paragraph", "blockquote", "list"] });
 
 export function parseMarkdown(src: string) {
-  return parser.parse(src, {});
+  return parser.parse(publicSource(src), {});
 }
 
 // Keep large raster attachments out of the LaTeX, URL, emoji and linkify
 // passes. Restore data on typed image tokens only. Any unmatched or ambiguous
 // substitution (including examples inside code) requires a normal parse.
-function pageTokens(source: string) {
-  const parse = (text: string) => parseMarkdown(normalizeLatexInput(text));
+function pageTokens(source: string, startLine: number) {
+  const parse = (text: string) => {
+    const rows: number[] | undefined = text.includes("|") ? [] : undefined;
+    const overflows: TableOverflow[] = [];
+    const tokens = parser.parse(normalizeLatexInput(text, rows), {
+      checkRow(index: number, expected: number, actual: number) {
+        overflows.push({ line: (rows?.[index] ?? index) + startLine, expected, actual });
+      },
+    });
+    if (overflows.length) throw new TableOverflowError(overflows);
+    return tokens;
+  };
   if (source.length < 4096 || !source.includes("](data:image/")) return parse(source);
   const prefix = "data:image/png;base64,SlideMdImage";
   if (source.includes(prefix)) return parse(source);
   const images = new Map<string, string>();
-  const compact = source.replace(/(!\[[^\n\\[\]]{0,200}\]\()(data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+)\)/g,
+  const compact = source.replace(/(!\[(?:\\[\\[\]|]|[^\n\\[\]]){0,200}\]\()(data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+)(?=[) \t])/g,
     (whole, alt, url) => {
       if (url.length < 4096) return whole;
       const key = prefix + images.size;
       images.set(key, url);
-      return alt + key + ")";
+      return alt + key;
     });
   if (!images.size) return parse(source);
   const tokens = parse(compact);
@@ -142,11 +189,17 @@ function pageTokens(source: string) {
 }
 
 export function parsePage(src: string): SlideIR {
-  const tokens = pageTokens(src.slice(frontMatter(src).length));
+  const meta = frontMatter(src);
+  const tokens = pageTokens(publicSource(src.slice(meta.length)), meta.split(/\r\n?|\n/).length);
   const elements = transformTokens(tokens, true).flatMap(page => page.elements);
   return { elements: resolveEquationReferences(elements) };
 }
 
 export function renderMarkdownHTML(src: string): string {
-  return previewHTML(parsePage(src).elements);
+  try {
+    return previewHTML(parsePage(src).elements);
+  } catch (error) {
+    if (!(error instanceof TableOverflowError)) throw error;
+    return previewHTML([{ type: "paragraph", runs: [{ type: "text", text: error.message }] }]);
+  }
 }

@@ -85,7 +85,9 @@ export async function preparePage(
   }
   if (start && saved !== null && source !== saved) {
     // A short hash alone must never authorize skipping a change.
-    const old = parsePage(saved).elements;
+    let old: typeof elements;
+    try { old = parsePage(saved).elements; }
+    catch { old = []; start = 0; } // An invalid legacy table must not block its corrected replacement.
     for (let i = 0; i < start; i++) {
       if (JSON.stringify(elements[i]) !== JSON.stringify(old[i])) { start = i; break; }
     }

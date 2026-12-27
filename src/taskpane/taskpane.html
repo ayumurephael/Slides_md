@@ -131,6 +131,7 @@
     </footer>
   </main>
 
+  <input id="share-file" type="file" accept=".pptx" hidden>
   <input id="import-file" type="file" accept=".md,.markdown,.txt,.tex,text/markdown,text/plain,application/x-tex" hidden>
   <dialog id="zoom-dialog" aria-label="放大预览">
     <header><h2>幻灯片预览</h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></header>
@@ -149,12 +150,14 @@
       <button data-action="import"><i data-icon="upload"></i>导入 Markdown 或 LaTeX</button>
       <button data-action="export"><i data-icon="download"></i>导出 Markdown</button>
       <button data-action="html"><i data-icon="code"></i>导出单文件 HTML 幻灯片</button>
+      <button data-action="share-file"><i data-icon="copy"></i>清除本地 PPTX 副本的源码</button>
       <button data-action="backups"><i data-icon="history"></i>本机备份</button>
       <button data-action="sample"><i data-icon="sample"></i>打开科研示例</button>
       <button data-guide aria-haspopup="dialog"><i data-icon="file"></i>写作指南与快捷键</button>
       <h3>PowerPoint</h3>
       <button data-action="current" data-office disabled><i data-icon="page"></i>加载所选页源码</button>
       <button data-action="all" data-office disabled><i data-icon="copy"></i>加载整稿源码</button>
+      <button data-action="share" data-office disabled><i data-icon="download"></i>另存无源码 PPTX 副本</button>
       <button data-action="create" data-office disabled><i data-icon="plus"></i>新建 PPT 幻灯片</button>
       <small id="create-hint"></small>
     </div>
@@ -162,7 +165,7 @@
 
   <dialog id="guide-dialog" aria-labelledby="guide-title">
     <header><h2 id="guide-title">写作指南 <em>Field notes</em></h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></header>
-    <p>光标所在行显示源码，离开后自动排版。在公式中输入反斜杠和命令开头，用回车选中补全，再用 Tab 跳到下一个参数。</p>
+    <p>光标所在的语法片段或表格单元格显示源码，离开后自动排版。在公式中输入反斜杠和命令开头，用回车选中补全，再用 Tab 跳到下一个参数。</p>
     <dl>
       <dt>分页 · 单独一行</dt><dd>---</dd>
       <dt>换行</dt><dd>[br]</dd>
@@ -177,7 +180,9 @@
       <dt>大纲与页序</dt><dd>Ctrl + Shift + O</dd>
       <dt>表格导航</dt><dd>Tab · Shift + Tab</dd>
       <dt>插入链接</dt><dd>Ctrl + K</dd>
-      <dt>图片</dt><dd>粘贴截图或拖入图片</dd>
+      <dt>图片</dt><dd>粘贴截图或拖入图片，点击缩略图修改说明、宽度或替换</dd>
+      <dt>正文引用</dt><dd>Ctrl + 点击跳到定义</dd>
+      <dt>段落格式</dt><dd>请选择单页内的内容，跨页格式操作会被拦截</dd>
       <dt>图表</dt><dd>点击表格后选择折线图或柱状图</dd>
       <dt>图注 · 引用</dt><dd>: 结果 {#fig:exp}<br>@fig:exp</dd>
       <dt>文献 · 引用</dt><dd>[@key]: 文献条目<br>[@key]</dd>
@@ -185,7 +190,7 @@
       <dt>加粗 · 斜体</dt><dd>Ctrl + B · Ctrl + I</dd>
       <dt>撤销 · 重做</dt><dd>Ctrl + Z · Ctrl + Y</dd>
     </dl>
-    <p>「写入当前页」只提交光标所在页。「同步整稿」先列出将要更新的每一页。可以从「文件」找回上次写入的源码。</p>
+    <p>「写入当前页」提交光标所在页，编号变化时列出联动页。「同步整稿」首次从所选 PPT 页起复用已有页，仅补足缺页。原有手工对象会保留。可以从「文件」找回上次写入的源码。</p>
   </dialog>
 
   <dialog id="style-dialog" aria-labelledby="style-title">
@@ -228,8 +233,10 @@
   <dialog id="prompt-dialog" aria-labelledby="prompt-title" aria-describedby="prompt-details">
     <h2 id="prompt-title"></h2>
     <p id="prompt-details"></p>
+    <div id="prompt-locations" hidden></div>
     <form method="dialog" class="dialog-actions">
       <button value="cancel" autofocus>取消</button>
+      <button id="prompt-other" value="other" hidden></button>
       <button value="accept" class="primary" id="prompt-accept">确认</button>
     </form>
   </dialog>

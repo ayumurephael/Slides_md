@@ -96,10 +96,22 @@ function inline(src: string, depth = 0): string {
  * Map a bounded LaTeX/Beamer text subset into Markdown before tokenization.
  * The editor, slide mapping and persisted source always keep the original input.
  */
-export function normalizeLatexInput(src: string): string {
+export function normalizeLatexInput(src: string, originalRows?: number[]): string {
   if (!src.includes("\\")) return src;
   const lines = src.split(/\r\n?|\n/);
   const output: string[] = [];
+  let row = 0;
+  // Preserve page-relative source lines for diagnostics even when TeX
+  // wrappers disappear or a single command expands to several Markdown rows.
+  function append(...parts: string[]) {
+    if (originalRows) {
+      for (const part of parts) {
+        originalRows.push(row);
+        for (const _ of part.matchAll(/\n/g)) originalRows.push(row);
+      }
+    }
+    output.push(...parts);
+  }
   const lists: { kind: string; index: number }[] = [];
   let fence = "";
   const lineAt = (index: number) => lines[index].trim();
@@ -107,15 +119,16 @@ export function normalizeLatexInput(src: string): string {
   let frameBody = false;
   let preamble = false;
   for (let i = 0; i < lines.length; i++) {
+    row = i;
     const line = frameBody && !fence ? lines[i].trimStart() : lines[i];
     const text = line.trim();
     if (fence) {
-      output.push(line);
+      append(line);
       if (fence && text.startsWith(fence) && !text.split(fence[0]).join("")) fence = "";
       continue;
     }
     fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
-    if (fence || (!lists.length && /^(?: {4}|\t)/.test(line))) { output.push(line); continue; }
+    if (fence || (!lists.length && /^(?: {4}|\t)/.test(line))) { append(line); continue; }
     const math = displayMathAt(i, lines.length, lineAt);
     const columns = /^\\begin\{tabular\}\s*\{([lcr|\s]+)\}$/.exec(text);
     if (columns && math) {
@@ -123,7 +136,7 @@ export function normalizeLatexInput(src: string): string {
       if (end > i && lineAt(end) === "\\end{tabular}") {
         const table = simpleTable(lines.slice(i + 1, end).join("\n"), columns[1]);
         if (table) {
-          output.push("", table, "");
+          append("", table, "");
           i = end;
           continue;
         }
@@ -134,10 +147,10 @@ export function normalizeLatexInput(src: string): string {
       const tikz = raw[1] === "tikzpicture";
       const close = "\\end{" + raw[1] + "}";
       const end = math.last;
-      if (lineAt(end) !== close) { output.push(line); continue; }
+      if (lineAt(end) !== close) { append(line); continue; }
       const code = tikz ? lines.slice(i, end + 1) : lines.slice(i + 1, end);
       const delimiter = ticks(code.join("\n"), 3);
-      output.push(delimiter + (tikz ? "tikz" : ""), code.join("\n"), delimiter);
+      append(delimiter + (tikz ? "tikz" : ""), code.join("\n"), delimiter);
       i = end;
       continue;
     }
@@ -147,17 +160,17 @@ export function normalizeLatexInput(src: string): string {
     if (text === "\\end{frame}") { frameBody = false; continue; }
     if (/^\\(?:begin|end)\{(?:center|figure|table|abstract|document)\}(?:\[[^\]]*\])?$|^\\(?:maketitle|titlepage|centering)$/.test(text)) continue;
     const info = /^\\(caption|author|date|institute)\{(.*)\}$/.exec(text);
-    if (info) { output.push(info[1] === "caption" ? "*" + inline(info[2]) + "*" : inline(info[2])); continue; }
+    if (info) { append(info[1] === "caption" ? "*" + inline(info[2]) + "*" : inline(info[2])); continue; }
     const block = /^\\begin\{(block|exampleblock|alertblock)\}\{(.*)\}$/.exec(text);
     if (block) {
       const tag = block[1] === "alertblock" ? "WARNING" : block[1] === "exampleblock" ? "TIP" : "NOTE";
-      output.push("", "> [!" + tag + "]", "> **" + inline(block[2]) + "**");
+      append("", "> [!" + tag + "]", "> **" + inline(block[2]) + "**");
       quoteDepth++;
       continue;
     }
     if (/^\\end\{(?:block|exampleblock|alertblock)\}$/.test(text)) {
       quoteDepth = Math.max(0, quoteDepth - 1);
-      output.push("");
+      append("");
       continue;
     }
     const frame = /^\\begin\{frame\}(?:\[[^\]]*\])?\s*/.exec(text);
@@ -165,17 +178,17 @@ export function normalizeLatexInput(src: string): string {
       frameBody = true;
       const title = groupAt(text, frame[0].length);
       const subtitle = title && groupAt(text, title.end);
-      if (title) output.push("# " + inline(title.value));
-      if (subtitle) output.push("## " + inline(subtitle.value));
+      if (title) append("# " + inline(title.value));
+      if (subtitle) append("## " + inline(subtitle.value));
       const rest = text.slice(subtitle?.end ?? title?.end ?? frame[0].length);
-      if (rest) output.push(inline(rest));
+      if (rest) append(inline(rest));
       continue;
     }
     const heading = /^\\([a-z]+)\*?(?:\[[^\]]*\])?\s*/.exec(text);
     if (heading && Object.prototype.hasOwnProperty.call(HEADINGS, heading[1])) {
       const arg = groupAt(text, heading[0].length);
       if (arg && arg.end === text.length) {
-        output.push("#".repeat(HEADINGS[heading[1]]) + " " + inline(arg.value));
+        append("#".repeat(HEADINGS[heading[1]]) + " " + inline(arg.value));
         continue;
       }
     }
@@ -185,14 +198,14 @@ export function normalizeLatexInput(src: string): string {
     if (list) {
       if (list[1] === "begin") lists.push({ kind: list[2], index: 0 });
       else if (lists[lists.length - 1]?.kind === list[2]) lists.pop();
-      else output.push(line);
-      if (!lists.length) output.push("");
+      else append(line);
+      if (!lists.length) append("");
       continue;
     }
     if (math) {
       const prefix = "> ".repeat(quoteDepth) + "    ".repeat(lists.length);
       for (let j = i; j <= math.last; j++) {
-        output.push(prefix + (frameBody || lists.length ? lines[j].trimStart() : lines[j]));
+        append(prefix + (frameBody || lists.length ? lines[j].trimStart() : lines[j]));
       }
       i = math.last;
       continue;
@@ -207,7 +220,7 @@ export function normalizeLatexInput(src: string): string {
         content = indent + prefix + (item[1] ? `**${item[1]}** ` : "") + text.slice(item[0].length);
       } else content = indent + "    " + text;
     }
-    output.push("> ".repeat(quoteDepth) + inline(content));
+    append("> ".repeat(quoteDepth) + inline(content));
   }
   return output.join("\n");
 }

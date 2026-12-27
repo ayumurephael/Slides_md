@@ -1,5 +1,5 @@
 name: Slides MD
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -15,5 +15,36 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build:writer
+      - run: npm run build:hosted
+      - name: Validate Windows installer and packaged manifest
+        shell: powershell
+        run: .\release\Slides-MD-Windows\Manage-SlidesMD.ps1 -Action Install -WhatIf
       - run: npm run test:browser
       - run: npm audit --audit-level=high
+  publish:
+    if: github.repository == 'ayumurephael/Slides_md' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: slides-md-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:hosted
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: release/site
+      - id: publish
+        uses: actions/deploy-pages@v4

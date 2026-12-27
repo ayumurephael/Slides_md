@@ -17,7 +17,7 @@ const origin = "https://localhost:3000";
 test("the task pane has a single PowerPoint VersionOverridesV1_0 and long-lived shared runtime", () => {
   expect(one("OfficeApp").getAttribute("xsi:type")).toBe("TaskPaneApp");
   expect(one("Id").textContent).toBe("a1b2c3d4-e5f6-7890-abcd-ef1234567890");
-  expect(one("Version").textContent).toBe("2.1.0.0");
+  expect(one("Version").textContent).toBe("2.2.0.0");
   expect(one("Permissions").textContent).toBe("ReadWriteDocument");
   const requirements = Object.fromEntries(all("Set").map(s => [s.getAttribute("Name"), s.getAttribute("MinVersion")]));
   expect(requirements).toMatchObject({ PowerPointApi: "1.8", SharedRuntime: "1.1" });

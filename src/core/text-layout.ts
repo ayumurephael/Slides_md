@@ -166,7 +166,8 @@ export async function layoutText(
         try {
           const original = formula ? await ctx.math(run.latex, !!run.displayMode, size, color)
             : await ctx.image(run.src);
-          const factor = Math.min(1, limit / original.widthPt, formula ? 1 : size * 3 / original.heightPt);
+          const preferred = !formula && run.widthPx ? .75 * run.widthPx / original.widthPt : 1;
+          const factor = Math.min(preferred, limit / original.widthPt, formula ? 1 : size * 3 / original.heightPt);
           const media = { ...original, widthPt: original.widthPt * factor, heightPt: original.heightPt * factor,
             depthPt: (original.depthPt ?? 0) * factor };
           add({ media, alt, width: media.widthPt });

@@ -59,6 +59,7 @@ export interface ImageElement {
   type: "image";
   src: string;
   alt: string;
+  widthPx?: number;
 }
 
 export interface BlockMathElement {
@@ -138,6 +139,7 @@ export interface InlineImageRun {
   type: "inline_image";
   src: string;
   alt: string;
+  widthPx?: number;
 }
 
 /** 渲染选项 */

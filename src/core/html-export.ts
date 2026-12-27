@@ -5,6 +5,8 @@ import { derivePages } from "./document-references";
 import { slideTheme } from "./slide-theme";
 import { playerDocument } from "./html-player";
 import { parsePage } from "./markdown-parser";
+import { inspectPublication, issueLabel } from "./publication";
+import { validateReferences } from "./validation";
 import { layoutPage, renderers } from "./layout-engine";
 import { pageSize } from "./workspace";
 
@@ -65,27 +67,36 @@ export async function buildSlideHTML(
 
 /** The exported deck contains no CDN references, source files, or runtime typesetters. */
 export async function buildHTML(md: string, options: RenderOptions) {
-  const pages = derivePages(parseSlideSections(md));
+  const sections = parseSlideSections(md);
+  const issues = [...inspectPublication(sections), ...validateReferences(sections)];
+  const blocked = () => ({ document: "", warnings: issues.map(issueLabel), issues });
+  if (issues.some(issue => issue.blocking)) return blocked();
+  const pages = derivePages(sections);
   const size = pageSize(options);
   const html: string[] = [];
-  const warnings: string[] = [];
   for (const page of pages) {
-    const slide = await buildSlideHTML(page.source, options, size);
-    if (slide.warnings.length) warnings.push(`第 ${page.index + 1} 页：${slide.warnings.join("，")}`);
-    html.push(`<section hidden aria-label="${escape(page.title)}"><article style="transform:scale(${slide.exportScale})">${slide.html}</article></section>`);
+    const location = { page: page.index + 1, line: 1, offset: page.startOffset };
+    try {
+      const slide = await buildSlideHTML(page.source, options, size);
+      for (const message of slide.warnings) issues.push({ ...location, message, blocking: false });
+      html.push(`<section hidden aria-label="${escape(page.title)}"><article style="transform:scale(${slide.exportScale})">${slide.html}</article></section>`);
+    } catch (error) {
+      issues.push({ ...location, blocking: true, message: error instanceof Error ? error.message : "无法生成此页。" });
+    }
   }
+  if (issues.some(issue => issue.blocking)) return blocked();
   const document = playerDocument(escape(pages[0].title), html, size, color(slideTheme(options).paper));
-  return { document, warnings };
+  return { document, warnings: issues.map(issueLabel), issues };
 }
 
-export async function downloadHTML(md: string, options: RenderOptions) {
-  const deck = await buildHTML(md, options);
+/** Save exactly the checked bytes. Never re-fetch or typeset after approval. */
+export function saveHTML(content: string) {
+  if (!content) throw new Error("请先解决成稿检查中的问题。");
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([deck.document], { type: "text/html;charset=utf-8" }));
+  link.href = URL.createObjectURL(new Blob([content], { type: "text/html;charset=utf-8" }));
   link.download = "Slides-MD.html";
   document.body.append(link);
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
-  return deck.warnings;
 }

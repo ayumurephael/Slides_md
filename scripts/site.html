@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slides MD · PowerPoint 科研写作</title>
+<link rel="icon" href="./assets/icon-32.png">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf8f2;color:#213b34;font:17px/1.8 "Anthropic Serif",Cambria,"Noto Serif SC","Source Han Serif SC",SimSun,serif}
+main{margin:auto;max-width:1030px;padding:clamp(24px,6vw,78px) 6%}header,footer,.actions{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header{border-bottom:1px solid #c6c2b3;padding-bottom:20px}header strong{font-size:26px;display:flex;align-items:center;gap:10px}
+em{color:#9b4027}header img{width:32px}small,footer{font-size:14px;color:#505951}h1{font-size:clamp(35px,5vw,62px);line-height:1.4;font-weight:500;letter-spacing:-.04em;margin:1.2em 0 .4em}
+h2{font-size:23px;font-weight:600}p{max-width:40em}.actions{justify-content:flex-start;margin:36px 0 56px}
+a{color:#23523f;text-underline-offset:4px}.primary{padding:12px 23px;color:white;background:#25463c;text-decoration:none;border-radius:9px}.primary:hover{background:#376052}
+section{border-top:1px solid #c6c2b3;display:grid;grid-template-columns:1fr 1fr;gap:6%;padding:22px 0 40px}section p{font-size:16px}
+footer{border-top:1px solid #c6c2b3;padding-top:18px}@media(max-width:640px){section{display:block}header{gap:6px}}
+</style>
+</head>
+<body>
+<main>
+<header><strong><img alt="" src="./assets/icon-32.png"><span>Slides <em>MD</em></span></strong><small>Windows · Microsoft 365 PowerPoint　/　{{version}}</small></header>
+<h1>把研究写进幻灯片。</h1>
+<p>在 PowerPoint 里用 Markdown 和 LaTeX 写下推导、图表和结论。先核对排版，再写入已有页面，或导出可以离线放映的 HTML。</p>
+<div class="actions"><a class="primary" href="./Slides-MD-Windows.zip" download>下载 Windows 安装包 ↓</a><a href="./taskpane.html">在浏览器试写 ↗</a><a href="./manifest.xml" download="Slides-MD.xml">下载部署清单</a></div>
+<section><div><h2><em>01</em>　安装与打开</h2><p>退出 PowerPoint，解压安装包并运行 Install.cmd。重新打开一份演示文稿，从「开始 → 加载项 → 开发人员加载项」选择 Slides MD，在功能区打开编辑器。</p><p>如已注册本地开发版，请先从原目录移除对应注册。如组织限制本地脚本，请由管理员分发部署清单。网页试写没有写入 PPT 的权限。</p></div>
+<div><h2><em>02</em>　用自己的文稿试一试</h2><p>选择起始页。首次同步将按顺序复用已有幻灯片，只补充缺少的页。看过映射和警告后再确认。手工对象会保留。</p><p>工作稿中包含原文。外发前可另存无源码副本，并检查备注及隐藏页。更新或卸载请运行 Update.cmd 或 Remove.cmd。</p></div></section>
+<footer><span>MIT　·　<a href="./THIRD-PARTY-NOTICES.txt">第三方声明</a></span><a href="https://github.com/ayumurephael/Slides_md#数据与联网">使用说明与数据处理 ↗</a></footer>
+</main>
+</body></html>

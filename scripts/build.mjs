@@ -7,12 +7,14 @@ import { join } from "node:path";
 import { surface } from "./surface.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const dist = join(root, "dist");
+const hosted = process.argv.includes("--hosted");
+const dist = hosted ? join(root, "release", "site") : join(root, "dist");
 const serving = process.argv.includes("--serve");
 const local = "https://localhost:3000";
-const origin = serving ? local : process.env.SLIDES_ORIGIN || local;
+if (hosted && serving) throw new Error("托管发布不能使用开发服务。");
+const origin = hosted ? "https://ayumurephael.github.io/Slides_md" : serving ? local : process.env.SLIDES_ORIGIN || local;
 const target = new URL(origin);
-if (target.protocol !== "https:" || target.origin !== origin || /[<>&"']/.test(origin)) {
+if (target.protocol !== "https:" || (!hosted && target.origin !== origin) || /[<>&"']/.test(origin)) {
   throw new Error("SLIDES_ORIGIN 必须是 HTTPS 源地址，不含路径、尾部斜杠、查询或账号。");
 }
 
@@ -39,7 +41,9 @@ const config = {
         const html = (await readFile(join(root, "src/taskpane/taskpane.html"), "utf8"))
           .replaceAll("<!-- surface -->", surface())
           .replace("</head>", '  <link rel="stylesheet" href="./taskpane.css">\n  <script type="module" src="./taskpane.js"></script>\n</head>');
-        const manifest = (await readFile(join(root, "manifest.xml"), "utf8")).replaceAll(local, origin);
+        const manifest = (await readFile(join(root, "manifest.xml"), "utf8"))
+          .replace("<AppDomain>" + local + "</AppDomain>", "<AppDomain>" + target.origin + "</AppDomain>")
+          .replaceAll(local, origin);
         await Promise.all([
           writeNotices(result.metafile, root, dist),
           cp(join(root, "LICENSE"), join(dist, "LICENSE.txt")),
@@ -91,5 +95,9 @@ if (serving) {
   }).listen(3000, "localhost", () => console.log(local + "/taskpane.html"));
 } else {
   await build(config);
-  console.log("Slides MD → dist/manifest.xml · " + origin);
+  if (hosted) {
+    const { packageSite } = await import("./package-site.mjs");
+    await packageSite(root, dist, origin);
+  }
+  console.log("Slides MD → " + dist + "/manifest.xml · " + origin);
 }

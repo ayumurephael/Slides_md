@@ -191,7 +191,8 @@ export async function layoutPage(
         }
         const available = page.height - top - y - 2 * pad;
         const limit = available > page.height * .36 && element === elements.length - 1 ? available : page.height - 2 * top;
-        const factor = Math.min(1, (width - 2 * pad) / media.widthPt, limit / media.heightPt);
+        const preferred = el.type === "image" && el.widthPx ? .75 * el.widthPx / media.widthPt : 1;
+        const factor = Math.min(preferred, (width - 2 * pad) / media.widthPt, limit / media.heightPt);
         const w = media.widthPt * factor, h = media.heightPt * factor;
         if (inset) {
           rect(x, y, width, h + 2 * pad, theme.inset);

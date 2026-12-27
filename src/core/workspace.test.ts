@@ -149,7 +149,7 @@ describe("write scope and slide identities", () => {
     expect(f.store.mapping()).toEqual(ids);
     expect(f.texts(ids[0])).toEqual(["B"]);
     expect(f.shapes(ids[1])).toEqual(second);
-    expect(f.order).toHaveLength(3);
+    expect(f.order).toHaveLength(2);
   });
 
   test("outline swaps update generated content in place and preserve manual shapes and slide identities", async () => {
@@ -166,7 +166,7 @@ describe("write scope and slide identities", () => {
     expect(f.store.fullSource()).toBe(deck("A", "B"));
     await expect(f.sync(deck("B", "A"))).resolves.toContain("新建 0 页 · 更新 2 页");
     expect(f.store.mapping()).toEqual(ids);
-    expect(f.order).toEqual(["ppt", a, b]);
+    expect(f.order).toEqual([a, b]);
     expect(f.shapes(a)[0].name).toBe("custom artwork");
     expect(f.texts(a)).toEqual(["B"]);
     expect(f.texts(b)).toEqual(["A"]);
@@ -176,7 +176,9 @@ describe("write scope and slide identities", () => {
     const f = fixture();
     await f.write("    code");
     const initial = await f.host.inspect("ppt");
+    f.confirm.mockResolvedValueOnce(false);
     await f.sync(deck("code", "other"));
+    expect(f.confirm.mock.calls[0][1]).toContain("已有单页稿");
     expect(f.store.mapping()).not.toContain("ppt");
     expect(f.shapes()).toEqual(initial);
     expect(f.store.source("ppt")).toBe("    code");
@@ -257,7 +259,7 @@ describe("write scope and slide identities", () => {
     const f = fixture();
     f.confirm.mockResolvedValueOnce(false);
     await expect(f.sync(deck("# A", "# B"))).resolves.toContain("已取消");
-    expect(f.confirm.mock.calls[0][1]).toMatch(/A.*新幻灯片[\s\S]+B.*新幻灯片/);
+    expect(f.confirm.mock.calls[0][1]).toMatch(/A.*PPT 第 1 页[\s\S]+B.*新幻灯片/);
     expect(f.order).toEqual(["ppt"]);
     expect(f.shapes()).toEqual([manual]);
     expect(f.saves.count).toBe(0);
@@ -340,9 +342,9 @@ describe("write scope and slide identities", () => {
     const f = fixture();
     await f.sync("A");
     await f.workspace.newSlide("blank");
-    expect(f.order).toHaveLength(3);
+    expect(f.order).toHaveLength(2);
     expect(await f.host.selected()).toBe(f.order[1]);
-    expect(f.store.mapping()).toEqual([f.order[2]]);
+    expect(f.store.mapping()).toEqual([f.order[0]]);
   });
 });
 
@@ -459,7 +461,8 @@ describe("conflicts and retries", () => {
   test("the selected slide is checked again after confirmation", async () => {
     const f = fixture();
     await f.sync("first");
-    f.confirm.mockImplementationOnce(async () => { await f.host.select(f.store.mapping()[0]); return true; });
+    const other = await f.host.create("blank");
+    f.confirm.mockImplementationOnce(async () => { await f.host.select(other); return true; });
     await expect(f.sync("second")).rejects.toThrow("选区");
     expect(f.store.fullSource()).toBe("first");
   });
@@ -493,7 +496,7 @@ describe("interrupted writes", () => {
   test("a failed first draw restores the original selection even when staging never completes", async () => {
     const f = fixture();
     f.host.draw = async id => { await f.host.select(id); throw new Error("draw error"); };
-    await expect(f.sync("first")).rejects.toThrow("已保留 1 张新页");
+    await expect(f.write("first", { scope: "all", placement: "append" })).rejects.toThrow("已保留 1 张新页");
     expect(await f.host.selected()).toBe("ppt");
     expect(f.store.mapping()).toEqual([]);
   });
@@ -517,6 +520,7 @@ describe("interrupted writes", () => {
   });
   test("reordering during staging rolls back new objects without committing the new mapping", async () => {
     const f = fixture();
+    await f.host.create("blank");
     await f.sync("old");
     const [id] = f.store.mapping();
     const draw = f.host.draw;
@@ -583,9 +587,9 @@ describe("interrupted writes", () => {
     await expect(f.sync(deck("A", "B"))).rejects.toThrow("未能撤回");
     expect(f.store.mapping()).toEqual([]);
     expect(f.cache.size).toBe(0);
-    expect(remove.mock.calls.map(([id]) => id)).toEqual(f.order.slice(1).reverse());
-    expect(f.shapes(f.order[1])).toEqual([manual]);
-    expect(f.shapes(f.order[2])).toHaveLength(2);
+    expect(remove.mock.calls.map(([id]) => id)).toEqual([...f.order].reverse());
+    expect(f.shapes(f.order[0])).toEqual([manual]);
+    expect(f.shapes(f.order[1])).toHaveLength(2);
   });
 
   test.each(["remove", "save"] as const)("pending records recover after a cleanup %s failure", async failure => {
@@ -631,4 +635,88 @@ test("explicit aspect ratios take precedence over detected host dimensions", () 
   expect(pageSize({ ...options, pageFormat: "standard" }, detected)).toEqual({ width: 720, height: 540 });
   expect(pageSize({ ...options, pageFormat: "wide" }, detected)).toEqual({ width: 960, height: 540 });
   expect(pageSize(options, null)).toEqual({ width: 960, height: 540 });
+});
+
+describe("existing slides and publication safeguards", () => {
+  test("bind from the selected page, preserve manual content, add only the missing slots", async () => {
+    const f = fixture();
+    const b = await f.host.create("blank"), c = await f.host.create("blank");
+    await f.host.select(b);
+    const extra = { ...manual, name: "doctor's chart", id: "chart" };
+    f.shapes(c).push(extra);
+    await expect(f.sync(deck("X", "Y", "Z"))).resolves.toContain("新建 1 页 · 更新 2 页");
+    expect(f.store.mapping()).toEqual([b, c, f.order[3]]);
+    expect(f.confirm.mock.calls[0][1]).toContain("保留 2 个原有对象");
+    expect(f.shapes(c)).toContainEqual(extra);
+    expect(f.shapes("ppt")).toEqual([manual]);
+    expect(f.texts(b)).toEqual(["X"]);
+    expect(f.texts(c)).toEqual(["Y"]);
+    expect(await f.host.selected()).toBe(b);
+    await expect(f.sync(deck("X", "Y", "Z"))).resolves.toContain("未变 3 页");
+  });
+
+  test("disagreeing cursor and destination require a choice, and cancel changes nothing", async () => {
+    const f = fixture();
+    await f.sync(deck("# A", "# B"));
+    const [a, b] = f.store.mapping();
+    await f.host.select(b);
+    const pending = deck("# Edited", "# B");
+    const original = new Map(f.disk);
+    const choice = jest.fn(async () => "cancel" as const);
+    await expect(f.write(pending, { resolveTarget: choice })).resolves.toContain("取消");
+    expect(choice).toHaveBeenCalledWith(expect.objectContaining({ associated: "PPT 第 1 页「A」", selected: "PPT 第 2 页「B」" }));
+    expect(f.disk).toEqual(original);
+    expect(f.texts(b)).toEqual(["B"]);
+    await f.write(pending, { resolveTarget: async () => "associated" });
+    expect(f.texts(a)).toEqual(["Edited"]);
+    expect(f.texts(b)).toEqual(["B"]);
+    expect(await f.host.selected()).toBe(b);
+    await f.write(pending, { resolveTarget: async () => "selected" });
+    expect(f.texts(b)).toEqual(["Edited"]);
+  });
+
+  test("single edit reflows exactly the saved dependent pages after approval", async () => {
+    const f = fixture();
+    const fig = (key: string) => "![图](https://example.org/plot.png)\n: 结果 {#fig:" + key + "}";
+    const ref = "见 @fig:foo。";
+    await f.sync(deck(fig("foo"), ref, "不变"));
+    const [a, b, c] = f.store.mapping();
+    const old = new Map(f.disk);
+    const extra = fig("extra") + "\n\n" + fig("foo");
+    f.confirm.mockResolvedValueOnce(false);
+    await expect(f.write(extra, { singleId: a })).resolves.toContain("已取消");
+    expect(f.confirm.mock.calls[f.confirm.mock.calls.length - 1][1]).toContain("联动更新 PPT 第 2 页");
+    expect(f.disk).toEqual(old);
+    const untouched = f.managed(c);
+    await f.write(extra, { singleId: a });
+    expect(f.texts(b).join("")).toContain("见 图 2。");
+    expect(f.store.fullSource()).toBe(deck(extra, ref, "不变"));
+    expect(f.managed(c)).toEqual(untouched);
+    await f.write(deck(fig("foo"), ref + "!", "不变"), { offset: fig("foo").length + 7,
+      resolveTarget: async () => "associated" });
+    expect(f.texts(b).join("")).toContain("见 图 2。!");
+    expect(f.store.fullSource()).toBe(deck(extra, ref + "!", "不变"));
+  });
+
+  test.each(["| A | B |\n|---|---|\n| 1 | 2 | 3 |", "见 @fig:missing", "<!-- private"])(
+    "a blocking diagnostic stops even if a caller returns true for %s", async source => {
+      const f = fixture();
+      await expect(f.sync(source)).resolves.toContain("取消");
+      expect(f.saves.count).toEqual(0);
+      expect(f.shapes()).toEqual([manual]);
+    }
+  );
+
+  test("drop deleted-page keys after successful resync and restore them on failed save", async () => {
+    const f = fixture();
+    await f.sync(deck("A", "PRIVATE"));
+    const b = f.order.pop()!;
+    f.saves.failAt = f.saves.count + 1;
+    await expect(f.sync("A")).rejects.toThrow("quota");
+    expect(f.store.source(b)).toBe("PRIVATE");
+    await f.sync("A");
+    expect(f.store.state(b)).toBeNull();
+    expect(f.store.source(b)).toBeNull();
+    expect(f.store.fullSource()).toBe("A");
+  });
 });

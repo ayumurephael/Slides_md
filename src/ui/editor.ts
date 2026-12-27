@@ -14,7 +14,7 @@ import { tableTools } from "./table-tools";
 import { embeddedImages } from "./embedded-images";
 import { localImages } from "./image-input";
 import { createInsertMenu } from "./insert-menu";
-import { wrapSelection } from "./format-actions";
+import { formatNotices, wrapSelection } from "./format-actions";
 
 type SelectionListener = (offset: number) => void;
 type ContentListener = (doc: ReturnType<typeof indexedDocument>, offset: number) => void;
@@ -53,7 +53,7 @@ export function createEditor(parent: HTMLElement) {
     extensions: [
       access.of(permissions(false)),
       history(), EditorView.lineWrapping,
-      writingTools, tableTools, images.paste, embeddedImages,
+      writingTools, formatNotices, tableTools, images.paste, embeddedImages,
       markdown({ codeLanguages: languages, extensions: syntax, pasteURLAsLink: false }),
       mode.of(live ? liveMode : sourceMode),
       keymap.of([

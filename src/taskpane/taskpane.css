@@ -615,3 +615,13 @@ dialog .dialog-actions button { min-height: 35px; padding-inline: 14px; }
 @media (max-width: 319px) {
   #app #proof-controls button { gap: 3px; padding-inline: 5px; }
 }
+#prompt-dialog .dialog-actions { flex-wrap: wrap; }
+#prompt-locations { display: grid; gap: 6px; max-height: 30vh; overflow-y: auto; }
+#prompt-locations:not([hidden]) { border-top: 1px solid var(--line); padding-top: 10px; }
+#prompt-locations :is(button, div) {
+  text-align: left; white-space: normal; overflow-wrap: anywhere; display: block;
+  padding: 8px 10px; border-radius: 8px; color: var(--forest); background: var(--wash); font-size: 13px;
+}
+#prompt-locations button:hover { background: var(--tint); }
+#prompt-locations [data-blocking=true] { color: #982d1a; }
+#prompt-dialog:has(#prompt-locations:not([hidden])) #prompt-details { max-height: 24vh; }

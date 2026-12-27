@@ -1,6 +1,8 @@
 import { isolateHistory } from "@codemirror/commands";
-import type { EditorState, TransactionSpec } from "@codemirror/state";
-import { activeSection } from "../core/sections";
+import { StateEffect, StateField, type EditorState, type TransactionSpec } from "@codemirror/state";
+import { showPanel } from "@codemirror/view";
+import { ensureSyntaxTree } from "@codemirror/language";
+import { activeSection, parseSlideSections } from "../core/sections";
 import { indexedDocument } from "./draft";
 
 const wrappers = {
@@ -8,6 +10,47 @@ const wrappers = {
 };
 export type FormatAction = keyof typeof wrappers | "math" | "table" | "quote" | "task" | "fence" | "footnote";
 const atomic = { scrollIntoView: true, annotations: isolateHistory.of("full"), userEvent: "input.format" };
+
+const notify = StateEffect.define<string>();
+function prevent(message: string): TransactionSpec { return { effects: notify.of(message) }; }
+const pageBoundary = "此操作会影响分页。请只选择一页内的内容，保留分页符。";
+export const formatNotices = StateField.define<string>({
+  create: () => "",
+  update(value, tr) {
+    for (const effect of tr.effects) if (effect.is(notify)) return effect.value;
+    return tr.docChanged || tr.selection ? "" : value;
+  },
+  provide: field => showPanel.from(field, message => !message ? null : () => {
+    const dom = document.createElement("div");
+    dom.className = "cm-format-notice";
+    dom.setAttribute("role", "status");
+    dom.textContent = message;
+    return { dom };
+  }),
+});
+
+// The section scanner knows about YAML, literal --- in code and math, and
+// Beamer's implicit frame boundaries. Formatting must not change their meaning.
+function crossesPage(state: EditorState) {
+  const { from, to } = state.selection.main;
+  const { pages } = indexedDocument(state.doc);
+  const page = activeSection(pages, from);
+  return to > page.endOffset || (page.index < pages.length - 1 && from === page.endOffset);
+}
+
+export function pageSelectionWarning(state: EditorState) {
+  return crossesPage(state) ? prevent(pageBoundary) : undefined;
+}
+
+function protect(state: EditorState, spec: TransactionSpec): TransactionSpec {
+  if (!spec.changes) return spec;
+  const { pages } = indexedDocument(state.doc);
+  const changes = state.changes(spec.changes);
+  const after = parseSlideSections(changes.apply(state.doc).toString());
+  if (after.length !== pages.length || pages.some((page, i) => i > 0 &&
+      changes.mapPos(page.startOffset, -1) !== after[i].startOffset)) return prevent(pageBoundary);
+  return spec;
+}
 
 function replace(from: number, to: number, insert: string, anchor: number, head = anchor): TransactionSpec {
   return { ...atomic, changes: { from, to, insert }, selection: { anchor: from + anchor, head: from + head } };
@@ -21,9 +64,46 @@ function encloses(text: string, marker: string) {
 }
 
 export function wrapSelection(state: EditorState, marker: string): TransactionSpec {
+  if (crossesPage(state)) return prevent(pageBoundary);
+  return protect(state, wrap(state, marker));
+}
+
+function wrap(state: EditorState, marker: string): TransactionSpec {
   const { from, to } = state.selection.main;
   const text = state.sliceDoc(from, to);
   let before = from, after = to, value = text;
+  // A selection may start and end in separate styled runs. Remove only
+  // actual matching delimiters, never the first and last markers of two runs.
+  const kind = ({ "**": "StrongEmphasis", "*": "Emphasis", "++": "Inserted",
+    "==": "Marked", "~~": "Strikethrough", "$": "InlineFormula" } as Record<string, string>)[marker];
+  if (kind && text.includes(marker)) {
+    const tree = ensureSyntaxTree(state, to, 30);
+    const pairs: { from: number; to: number }[] = [];
+    let partial = false;
+    tree?.iterate({ from, to, enter(node) {
+      if (node.name !== kind || node.from >= to || node.to <= from) return;
+      if (node.from < from || node.to > to) {
+        if (node.from >= from || node.to <= to) partial = true;
+        return;
+      }
+      const raw = state.sliceDoc(node.from, node.to);
+      if (encloses(raw, marker)) {
+        pairs.push({ from: node.from, to: node.to });
+        return false;
+      }
+    } });
+    if (!tree || partial) return prevent("选区只包含部分格式标记。请选择完整的文字或标记。");
+    if (pairs.length) {
+      let offset = from;
+      value = "";
+      for (const span of pairs) {
+        value += state.sliceDoc(offset, span.from) + state.sliceDoc(span.from + marker.length, span.to - marker.length);
+        offset = span.to;
+      }
+      value += state.sliceDoc(offset, to);
+      return replace(from, to, value, 0, value.length);
+    }
+  }
   if (marker === "\x60" && text.includes("\x60") && !encloses(text, marker)) {
     let width = 1;
     for (const run of text.matchAll(/\x60+/g)) width = Math.max(width, run[0].length + 1);
@@ -80,9 +160,14 @@ function footnote(state: EditorState): TransactionSpec {
 }
 
 export function formatSelection(state: EditorState, action: FormatAction): TransactionSpec {
+  if (crossesPage(state)) return prevent(pageBoundary);
+  return protect(state, format(state, action));
+}
+
+function format(state: EditorState, action: FormatAction): TransactionSpec {
   if (action === "quote" || action === "task") return prefixLines(state, action === "task");
   if (action === "footnote") return footnote(state);
-  if (action in wrappers) return wrapSelection(state, wrappers[action as keyof typeof wrappers]);
+  if (action in wrappers) return wrap(state, wrappers[action as keyof typeof wrappers]);
   const { from, to } = state.selection.main;
   let body = state.sliceDoc(from, to);
   let open: string, close: string;
@@ -109,6 +194,7 @@ export function formatSelection(state: EditorState, action: FormatAction): Trans
 }
 
 export function linkSelection(state: EditorState, name: string, address: string): TransactionSpec | undefined {
+  if (crossesPage(state)) return prevent(pageBoundary);
   const href = address.trim();
   if (!/^(?:https?:\/\/|mailto:)[^\s<>]+$/i.test(href)) return;
   let url: URL;
@@ -118,5 +204,5 @@ export function linkSelection(state: EditorState, name: string, address: string)
   const label = (name.trim() || href).replace(/[\\[\]]/g, "\\$&").replace(/\r?\n/g, " ");
   const target = url.href.replace(/\(/g, "%28").replace(/\)/g, "%29");
   const insert = "[" + label + "](" + target + ")";
-  return replace(from, to, insert, insert.length);
+  return protect(state, replace(from, to, insert, insert.length));
 }

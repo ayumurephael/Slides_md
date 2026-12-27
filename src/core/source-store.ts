@@ -113,8 +113,12 @@ export class SourceStore {
   }
 
   /** One acknowledged save for the whole edit. Failed saves must not poison Office's local cache. */
-  async commit(pages: SavedPage[], deck?: Deck): Promise<ReadonlyMap<string, string>> {
-    const changes = new Map<string, string>();
+  async commit(pages: SavedPage[], deck?: Deck, deleted: string[] = []): Promise<ReadonlyMap<string, string | null>> {
+    const changes = new Map<string, string | null>();
+    for (const id of deleted) {
+      changes.set(SOURCE + id, null);
+      changes.set(STATE + id, null);
+    }
     for (const { id, source, state } of pages) {
       if (!isState(state)) throw new Error("无法验证新生成的对象记录。");
       changes.set(SOURCE + id, source);
@@ -129,9 +133,10 @@ export class SourceStore {
     try {
       for (const [key, value] of changes) {
         const old = settings.get(key);
-        if (value === old) continue;
+        if (value === (old ?? null)) continue;
         previous.set(key, old);
-        settings.set(key, value);
+        if (value === null) settings.remove(key);
+        else settings.set(key, value);
       }
       if (!previous.size) return changes;
       await new Promise<void>((resolve, reject) => settings.saveAsync(result => {
@@ -141,7 +146,7 @@ export class SourceStore {
       return changes;
     } catch (error) {
       for (const [key, value] of previous) {
-        if (settings.get(key) !== changes.get(key)) continue;
+        if ((settings.get(key) ?? null) !== changes.get(key)) continue;
         if (value == null) settings.remove(key);
         else settings.set(key, value);
       }

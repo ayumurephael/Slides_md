@@ -69,6 +69,19 @@ test("protect the last column, header, malformed rows, fenced code and nested qu
   }
 });
 
+test("promoting a short first row keeps every column and Excel paste skips display equations", () => {
+  const state = editor("| A | B | C |\n|---|---|---|\n| 1 | 2 |");
+  const next = state.update(editTable(tableCursor(state)!, "row-delete")!).state;
+  expect(next.sliceDoc()).toBe("| 1 | 2 |  |\n|---|---|---|");
+  expect(tableCursor(next)?.width).toBe(3);
+  expect(pasteTable(editor("$$\n\n$$", 3), "one\ttwo\n1\t2")).toBeUndefined();
+  const short = editor(state.sliceDoc(), state.sliceDoc().indexOf("2"));
+  const empty = short.update(moveCell(tableCursor(short)!, false)!).state;
+  expect(selected(empty)).toBe("");
+  expect(empty.sliceDoc()).toContain("| 1 | 2 |  |");
+  expect(tableCursor(empty)?.col).toBe(2);
+});
+
 test.each(["line", "bar"] as const)("chart conversion preserves original source and requires numeric data (%s)", kind => {
   const data = table.replace("1 | 2", "Jan | -2.3e-2");
   const state = editor(data + "\n\n正文");

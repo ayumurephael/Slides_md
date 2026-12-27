@@ -32,7 +32,7 @@ function Read-SamplePart([string] $Name) {
 
 try {
   $slides = @($zip.Entries | Where-Object { $_.FullName -match '^ppt/slides/slide\d+\.xml$' })
-  if ($slides.Count -ne 4) { throw 'Expected the original blank slide and three calibration slides.' }
+  if ($slides.Count -notin @(3,4)) { throw 'Expected three calibration slides, optionally after a legacy blank slide.' }
   $props = @{}
   $web = Read-SamplePart 'ppt/webextensions/webextension1.xml'
   foreach ($property in $web.GetElementsByTagName('we:property')) {
@@ -41,10 +41,10 @@ try {
   $ids = @((ConvertFrom-Json -InputObject $props.slideMD_mapping).sectionToSlideId)
   if ($ids.Count -ne 3 -or ($ids | Sort-Object -Unique).Count -ne 3) { throw 'Invalid page mapping.' }
   $original = Read-SamplePart 'ppt/slides/slide1.xml'
-  if ($original.OuterXml -match 'SlideMD_') { throw 'The original blank page was changed.' }
+  if ($slides.Count -eq 4 -and $original.OuterXml -match 'SlideMD_') { throw 'The original blank page was changed.' }
   $svgCount = 0
   for ($i = 0; $i -lt 3; $i++) {
-    $pos = $i + 2
+    $pos = $i + $slides.Count - 2
     $id = $ids[$i]
     $page = Read-SamplePart "ppt/slides/slide$pos.xml"
     $source = $props["slideMD_src_$id"]

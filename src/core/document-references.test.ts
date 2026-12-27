@@ -1,4 +1,5 @@
-import { derivePages } from "./document-references";
+import { derivePages, referenceIssues, references } from "./document-references";
+import { editPageOrder } from "./page-order";
 import { parsePage, renderMarkdownHTML } from "./markdown-parser";
 import { parseSlideSections } from "./sections";
 
@@ -7,6 +8,51 @@ function derive(source: string) {
 }
 
 describe("cross-page references", () => {
+  test("preflight locates missing and duplicate definitions and ignores literal or private syntax", () => {
+    const doc = [
+      "---", "title: Paper", "---", "\x60@fig:missing\x60 [URL](https://example.org/@fig:missing)",
+      ": 甲 {#fig:dup}", "~~~", "[@absent]", "~~~", "<!-- @fig:unknown -->",
+      "\\note{[@internal]}", "---", ": 乙 {#fig:dup}", "引用 \\eqref{none} 与 [@book] [^n]",
+      "$$y=\\ref{lost}$$",
+    ].join("\r\n");
+    expect(referenceIssues(parseSlideSections(doc))).toMatchObject([
+      { page: 1, line: 5, key: "fig:dup", reason: "duplicate", offset: doc.indexOf(": 甲") },
+      { page: 2, line: 1, key: "fig:dup", reason: "duplicate", offset: doc.indexOf(": 乙") },
+      { page: 2, line: 2, key: "none", reason: "missing", offset: doc.indexOf("\\eqref") },
+      { page: 2, line: 2, key: "book", reason: "missing" },
+      { page: 2, line: 2, key: "n", reason: "missing" },
+      { page: 2, line: 3, key: "lost", reason: "missing" },
+    ]);
+    expect(referenceIssues(parseSlideSections("引用 @fig:absent"))[0].key).toBe("fig:absent");
+    expect(referenceIssues(parseSlideSections("\\@fig:absent [@k]: 无效引用"))).toHaveLength(1);
+    expect(derive("<!-- : 内部 {#fig:hide} -->\n: 公开 {#fig:public}\n---\n@fig:public")[1]).toBe("图 1");
+  });
+
+  test("copying rekeys local definitions and references only with CRLF and a document header", () => {
+    const doc = [
+      "---", "title: Paper", "---", ": 表 {#tbl:sample}", "见 @tbl:sample [@a; @b] [^n] \\eqref{eq:x}",
+      "$$y=\\ref{eq:x}\\label{eq:x}$$", "[^n]: 补充", "[@a]: 说明", "\x60@tbl:sample\x60",
+      "---", "[@b]: 文章", "原文见 @tbl:sample", ": 旧 {#tbl:sample-copy}",
+    ].join("\r\n");
+    const result = editPageOrder(doc, 0, "copy").source;
+    const sections = parseSlideSections(result);
+    expect(sections[0].source).toBe(parseSlideSections(doc)[0].source);
+    expect(sections[1].source).toContain(": 表 {#tbl:sample-copy2}");
+    expect(sections[1].source).toContain("见 @tbl:sample-copy2 [@a-copy; @b] [^n-copy] \\eqref{eq:x-copy}");
+    expect(sections[1].source).toContain("$$y=\\ref{eq:x-copy}\\label{eq:x-copy}$$");
+    expect(sections[1].source).toContain("\x60@tbl:sample\x60");
+    expect(sections[2].source).toBe(parseSlideSections(doc)[1].source);
+    expect(referenceIssues(sections)).toEqual([]);
+    expect(derivePages(sections)[2].source).toContain("原文见 表 1");
+    expect(references(sections).marks.find(mark => mark.raw === "@tbl:sample")?.target).toBe(doc.indexOf(": 表"));
+  });
+
+  test("page copies refuse ambiguous labels without rewriting fenced or unrelated text", () => {
+    const source = ": 图 {#fig:a}\n---\n: 另一张 {#fig:a}";
+    expect(() => editPageOrder(source, 0, "copy")).toThrow(/重复/);
+    const tex = "\\caption{实验}\n\\label{fig:a}\n---\n参见 @fig:a";
+    expect(editPageOrder(tex, 0, "copy").source).toContain("\\label{fig:a-copy}");
+  });
   test("retains raw editor offsets, source and CRLF with forward equation references", () => {
     const source = "参见 \\eqref{eq:rate}，行内 $x+\\ref{eq:rate}$。\r\n---\r\n$$x=42\\label{eq:rate}$$";
     const sections = parseSlideSections(source);

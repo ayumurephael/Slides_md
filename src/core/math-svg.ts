@@ -14,6 +14,7 @@ import "@mathjax/src/js/input/tex/color/ColorConfiguration.js";
 import "@mathjax/src/js/input/tex/physics/PhysicsConfiguration.js";
 import "@mathjax/src/js/input/tex/units/UnitsConfiguration.js";
 import "@mathjax/src/js/input/tex/mhchem/MhchemConfiguration.js";
+import "@mathjax/src/js/input/tex/newcommand/NewcommandConfiguration.js";
 import type { Media } from "./media";
 import { inlineEquationTags } from "./equation-references";
 import { loadGlyphs } from "./math-fonts";
@@ -47,9 +48,10 @@ function normalize(node: LiteElement, color: string): void {
 }
 
 export async function typeset(latex: string, display: boolean, fontSize: number, color: string): Promise<Media> {
-  // Isolate labels and color definitions. No HTML, autoload, require or custom macro packages.
+  // A fresh input jax isolates local commands, colors and labels. Keep HTML,
+  // autoload and require disabled and cap macro expansion per formula.
   const input = new TeX({
-    packages: ["base", "ams", "boldsymbol", "physics", "braket", "cancel", "color", "units", "mhchem"],
+    packages: ["base", "ams", "boldsymbol", "physics", "braket", "cancel", "color", "units", "mhchem", "newcommand"],
     maxBuffer: 8192,
     maxMacros: 1000,
     formatError: () => { throw new Error("公式语法错误或包含不支持的命令"); },

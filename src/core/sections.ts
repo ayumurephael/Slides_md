@@ -1,3 +1,6 @@
+import { frontMatter, publicSource } from "./public-content";
+export { frontMatter };
+
 export interface SlideSection {
   index: number;
   title: string;
@@ -52,11 +55,6 @@ export function displayMathAt(first: number, end: number, lineAt: (i: number) =>
   }
 }
 
-// Recognize a leading YAML mapping without evaluating arbitrary YAML tags.
-export function frontMatter(md: string) {
-  return /^(?:\uFEFF)?---[ \t]*\r?\n(?=[\w.-]+:[ \t])[^\r\n]*(?:\r?\n(?!---[ \t]*(?:\r?\n|$))[^\r\n]*)*\r?\n---[ \t]*(?:\r?\n|$)/.exec(md)?.[0] ?? "";
-}
-
 /** Page names appear outside the editor in navigation, export and write prompts.
  * Never use an image destination as a label, even in an incomplete draft. */
 function pageLabel(line: string): string {
@@ -105,13 +103,17 @@ export function parseSlideSections(md: string): SlideSection[] {
 
   // Native LF splitting avoids constructing a RegExpMatchArray for every line
   // or matching the contents of large Base64 attachments on every keystroke.
-  const lines = sourceLines(md);
+  // A hidden heading or frame must never reach the outline or start a new
+  // slide. Keep positions and editable bodies in original UTF-16 coordinates.
+  const projection = publicSource(md);
+  const lines = sourceLines(projection);
+  const original = projection === md ? lines : sourceLines(md);
   const lineAt = (index: number) => lines[index].trim();
   let offset = 0, mathLast = -1;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const position = offset;
-    offset += line.length;
+    offset += original[i].length;
     if (offset < md.length) offset += md.startsWith("\r\n", offset) ? 2 : 1;
     if (position < metaEnd || i <= mathLast) continue;
     const content = line.trim();

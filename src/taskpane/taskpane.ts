@@ -1,11 +1,12 @@
 import "katex/dist/katex.min.css";
 import "./taskpane.css";
+import "../ui/image-editor.css";
 import { connectOffice } from "../commands/office-host";
-import { downloadHTML } from "../core/html-export";
+import { buildHTML, saveHTML } from "../core/html-export";
 import { workspace } from "../core/workspace";
 import { getRenderOptions, initFontManager, updateFontState } from "../fonts/font-manager";
 import { connectWriterWindow, isWriterWindow, openWriterWindow } from "../office/writer-window";
-import { confirmAction, downloadMarkdown, readMarkdown } from "../ui/documents";
+import { confirmAction, resolveTarget, downloadMarkdown, readMarkdown } from "../ui/documents";
 import sample from "../../examples/calibration.md";
 import { Draft, type Scope } from "../ui/draft";
 import { createEditor } from "../ui/editor";
@@ -44,6 +45,8 @@ let connected = false;
 let busy = false;
 let returning = false;
 let selectionVersion = 0;
+let pendingJump: number | undefined;
+function locate(offset: number) { pendingJump = offset; }
 const backups = createBackups({
   current: () => ({ source: draft.source, slideId: draft.slideId }),
   restore: ({ source, slideId }) => open(source, "已从本机备份恢复。请核对后再写入。", slideId),
@@ -149,6 +152,12 @@ async function run(action: () => Promise<void>) {
     app.inert = false;
     app.removeAttribute("aria-busy");
     busy = false;
+    if (pendingJump !== undefined) {
+      const where = Math.min(pendingJump, draft.source.length);
+      pendingJump = undefined;
+      switchView("editor");
+      editor.jump(where);
+    }
   }
 }
 
@@ -161,14 +170,11 @@ async function write(scope: Scope) {
       throw new Error(scope === "all" ? "请先输入 Markdown。" : "当前稿件页为空，请输入内容或选择其他页。");
     }
     const expectedSlideId = scope === "current" ? (await workspace.current()).id : undefined;
-    if (draft.single && expectedSlideId !== draft.slideId) {
-      const ok = await confirmAction("所选幻灯片已更改", "将当前稿件页写入另一张幻灯片？原幻灯片保持不变。");
-      if (!ok) return;
-    }
     const result = await workspace.write({
       markdown, scope, expectedSlideId, offset: navigation.offset(), options: getRenderOptions(), layout: settings.layout(),
       progress: (message: string) => report(message, "progress"),
-      confirm: confirmAction,
+      singleId: draft.slideId ?? undefined, resolveTarget,
+      confirm: (title, details, issues) => confirmAction(title, details, "确认写入", { issues, locate }),
     });
     if (result === "已取消写入") {
       report(result);
@@ -195,8 +201,25 @@ async function open(source: string, message: string, id: string | null = null) {
   report(message);
 }
 
+const shareInput = byId<HTMLInputElement>("share-file");
+async function saveCopy(file?: File) {
+  report("正在本机检查 PowerPoint 文稿…", "progress");
+  const { shareCopy } = await import("../office/share-copy");
+  const saved = await shareCopy(confirmAction, file);
+  report(saved ? "已请求下载无源码副本，请确认文件已保存。" : "已取消另存副本。");
+}
+shareInput.onchange = () => {
+  const file = shareInput.files?.[0];
+  if (file) void run(() => saveCopy(file));
+};
+
 async function menuAction(action: string) {
   fileMenu.close();
+  if (action === "share-file") {
+    shareInput.value = "";
+    shareInput.click();
+    return;
+  }
   if (action === "import") {
     fileInput.value = "";
     fileInput.click();
@@ -206,6 +229,7 @@ async function menuAction(action: string) {
     switch (action) {
       case "new": return open("", "已新建空白稿。");
       case "backups": return backups.open();
+      case "share": return saveCopy();
       case "sample": return open(sample, "已打开科研示例，可通过页码切换查看。");
       case "export":
         downloadMarkdown(draft.source);
@@ -214,8 +238,15 @@ async function menuAction(action: string) {
       case "html": {
         if (!draft.source.trim()) throw new Error("请先输入 Markdown。");
         report("正在生成单文件 HTML 幻灯片…", "progress");
-        const warnings = await downloadHTML(draft.source, getRenderOptions());
-        if (warnings.length) report("已导出，请核对降级内容。" + warnings.join(" · "), "error");
+        const { document: html, warnings, issues } = await buildHTML(draft.source, getRenderOptions());
+        if (issues.length) {
+          const approved = await confirmAction(html ? "请核对 HTML 放映内容" : "请先修正稿件",
+            html ? "下载前请检查以下内容。点击问题可返回编辑。" : "以下问题会影响结果，尚未下载文件。",
+            "确认导出", { issues, locate });
+          if (!html || !approved) { report("已取消导出。"); return; }
+        }
+        saveHTML(html);
+        if (warnings.length) report("已导出，请核对降级内容或已省略的信息。" + warnings.join(" · "), "error");
         else report("已请求下载 HTML 幻灯片，请确认文件已保存。");
         return;
       }

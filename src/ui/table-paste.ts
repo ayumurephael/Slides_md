@@ -2,6 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import { isolateHistory } from "@codemirror/commands";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 import { pasteCells, tableCursor } from "./table-model";
+import { displayMathAt } from "../core/sections";
 
 // Treat spreadsheet values as text, never as HTML or image links. Prevent
 // tabs and line breaks in quoted cells from becoming new Markdown boundaries.
@@ -62,6 +63,12 @@ export function pasteTable(state: EditorState, input: string, spreadsheet = fals
     if (line.length || from !== to) return;
     const tree = syntaxTree(state);
     if (tree.length < to || tree.resolve(from).name !== "Document") return;
+    // A blank line splits Markdown paragraphs even within a LaTeX equation.
+    const at = (n: number) => state.doc.line(n).text.trim();
+    for (let i = line.number - 1; i >= 1 && from - state.doc.line(i).from <= 33_000; i--) {
+      const block = displayMathAt(i, state.doc.lines + 1, at);
+      if (block && block.last >= line.number) return;
+    }
   }
   const values = parseTSV(input, spreadsheet || !!current);
   if (!values) return;

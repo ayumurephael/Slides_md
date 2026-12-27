@@ -1,7 +1,7 @@
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { history, undo } from "@codemirror/commands";
-import { formatSelection, linkSelection, wrapSelection } from "./format-actions";
+import { formatNotices, formatSelection, linkSelection, wrapSelection } from "./format-actions";
 import { embeddedImages } from "./embedded-images";
 import { syntax } from "./live-markdown";
 
@@ -23,6 +23,33 @@ test("formatting toggles preserve the selected text and distinguish italic from 
   expect(wrap("**")).toBe("中文");
   expect(wrap("*")).toBe("*中文*");
   expect(wrap("*")).toBe("中文");
+});
+
+test("whole mixed runs toggle at their real delimiters and partial runs stay intact", () => {
+  const state = editor("**a** and **b**");
+  expect(state.update(wrapSelection(state, "**")).state.sliceDoc()).toBe("a and b");
+  const partial = editor("**a** and **b**", 2, 13);
+  expect(partial.update(wrapSelection(partial, "**")).state.sliceDoc()).toBe(partial.sliceDoc());
+});
+
+test("forward and reverse cross-page operations cannot remove real page boundaries", () => {
+  for (const doc of ["A\n---\nB", "\\begin{frame}{A}\n\\end{frame}\n\\begin{frame}{B}\n\\end{frame}"]) {
+    for (const anchor of [0, doc.length]) {
+      const state = EditorState.create({ doc, selection: { anchor, head: doc.length - anchor }, extensions: [formatNotices] });
+      for (const action of ["bold", "quote", "task", "math", "fence", "table", "footnote"] as const) {
+        const tr = state.update(formatSelection(state, action));
+        expect(tr.docChanged).toBe(false);
+        expect(tr.state.field(formatNotices)).toContain("分页");
+      }
+      expect(state.update(linkSelection(state, "标题", "https://example.org")!).docChanged).toBe(false);
+    }
+  }
+  const literal = editor("~~~\n---\n~~~");
+  expect(literal.update(formatSelection(literal, "fence")).docChanged).toBe(true);
+  const boundary = editor("A\n---\nB", 3, 3);
+  expect(boundary.update(wrapSelection(boundary, "**")).docChanged).toBe(false);
+  const removed = editor("> ---");
+  expect(removed.update(formatSelection(removed, "quote")).docChanged).toBe(false);
 });
 
 test("multiline quotes, tasks, safe code fences and links", () => {

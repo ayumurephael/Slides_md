@@ -15,9 +15,10 @@ export function math(latex: string, displayMode = false): string {
   }
 }
 
-function image(src: string, alt: string) {
+function image(src: string, alt: string, widthPx?: number) {
   if (!/^https:\/\/|^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(src)) return escape(alt || "图片");
-  return `<img loading="lazy" referrerpolicy="no-referrer" src="${escape(src)}" alt="${escape(alt)}">`;
+  const width = widthPx && Number.isInteger(widthPx) ? ' width="' + widthPx + '"' : "";
+  return `<img loading="lazy" referrerpolicy="no-referrer" src="${escape(src)}" alt="${escape(alt)}"${width}>`;
 }
 
 function inline(runs: InlineRun[]): string {
@@ -38,7 +39,7 @@ function inline(runs: InlineRun[]): string {
         ? `<a href="${escape(run.href)}" target="_blank" rel="noopener noreferrer">${escape(run.text)}</a>`
         : escape(run.text);
       case "inline_math": return math(run.latex, run.displayMode);
-      case "inline_image": return image(run.src, run.alt);
+      case "inline_image": return image(run.src, run.alt, run.widthPx);
       case "inline_code": return `<code>${escape(run.code)}</code>`;
     }
   }).join("");
@@ -63,7 +64,7 @@ export function previewHTML(elements: SlideElement[]): string {
           return `<li>${prefix}${inline(item.runs)}${previewHTML(blocks)}</li>`;
         }).join("") + `</${tag}>`;
       }
-      case "image": return image(el.src, el.alt);
+      case "image": return image(el.src, el.alt, el.widthPx);
       case "block_math": return `<div class="math-block">${math(el.latex, true)}</div>`;
       case "tikz":
       case "algorithm":

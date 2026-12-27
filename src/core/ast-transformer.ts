@@ -1,4 +1,5 @@
 import type Token from "markdown-it/lib/token.mjs";
+import { imageWidth } from "./image-width";
 import type {
   SlideIR,
   SlideElement,
@@ -60,7 +61,7 @@ export function transformTokens(tokens: Token[], expandToc = false): SlideIR[] {
       }
       const single = runs.length === 1 ? runs[0] : undefined;
       if (single?.type === "inline_image") {
-        currentElements.push({ type: "image", src: single.src, alt: single.alt });
+        currentElements.push({ type: "image", src: single.src, alt: single.alt, widthPx: single.widthPx });
       } else {
         const paragraph: SlideElement = { type: "paragraph", runs };
         if (expandToc && /^\[toc\]$/i.test(inlineToken?.content.trim()) && single?.type === "text") toc.add(paragraph);
@@ -227,7 +228,8 @@ function parseInlineRuns(children: Token[]): InlineRun[] {
         runs.push({
           type: "inline_image",
           src: child.attrGet("src") || "",
-          alt: child.content || child.attrGet("alt") || "",
+          alt: (child.content || child.attrGet("alt") || "").replace(/\\([\\[\]|])/g, "$1"),
+          widthPx: imageWidth(child.attrGet("title")),
         });
         break;
       case "html_inline":

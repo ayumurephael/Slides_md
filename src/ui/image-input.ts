@@ -6,7 +6,7 @@ import { tableCursor } from "./table-model";
 const supported = /^image\/(png|jpeg|webp|gif)$/i;
 const limit = 8 * 1024 * 1024;
 
-async function markdownImage(file: File): Promise<string> {
+export async function readImageFile(file: File): Promise<{ alt: string; url: string }> {
   if (!supported.test(file.type)) throw new Error("请选择 PNG、JPEG、WebP 或 GIF 图片。");
   if (file.size > limit) throw new Error("单张图片超过 8 MiB，请压缩后重试。");
   const image = await decodeImage(file);
@@ -21,7 +21,7 @@ async function markdownImage(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
   const alt = file.name.replace(/\.[^.]+$/, "").replace(/[^\p{L}\p{N} .()-]/gu, " ").trim().slice(0, 80);
-  return "![" + (alt && alt !== "image" ? alt : "图片") + "](" + url + ")";
+  return { alt: alt && alt !== "image" ? alt : "图片", url };
 }
 
 function status(message: string, kind: string) {
@@ -43,7 +43,10 @@ export function localImages() {
     status("正在读取本地图片…", "progress");
     try {
       const images = [];
-      for (const file of files) images.push(await markdownImage(file));
+      for (const file of files) {
+        const { alt, url } = await readImageFile(file);
+        images.push("![" + alt + "](" + url + ")");
+      }
       // Neither a file read nor a clipboard decode may edit a replacement
       // document, write through an Office lock, or interrupt an IME session.
       if (view.state.doc !== state.doc || view.state.readOnly || view.compositionStarted) {

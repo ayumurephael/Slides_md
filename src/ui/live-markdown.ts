@@ -10,8 +10,10 @@ import { renderChart } from "../core/chart";
 import { slideTheme } from "../core/slide-theme";
 import { getRenderOptions } from "../fonts/font-manager";
 import { indexedDocument } from "./draft";
-import { readRow, selectCell, tableSyntax } from "./table-model";
+import { readRow, tableCursor, tableSyntax, visitCell } from "./table-model";
 import { embeddedImageSyntax } from "./embedded-images";
+import { references, type ReferenceMark } from "../core/document-references";
+import { liveTable } from "./live-table";
 
 const inlineStyles = new Map([
   ["Marked", "cm-marked"], ["Inserted", "cm-inserted"],
@@ -115,13 +117,61 @@ class Formula extends WidgetType {
   constructor(readonly latex: string, readonly display: boolean) { super(); }
 
   eq(other: Formula) { return this.latex === other.latex && this.display === other.display; }
-  ignoreEvent() { return false; }
-  toDOM() {
+  toDOM(view: EditorView) {
     const span = document.createElement("span");
     span.className = this.display ? "cm-equation cm-display" : "cm-equation";
     span.innerHTML = math(this.latex, this.display);
     void enhanceMathPreview(span);
+    span.onmousedown = event => {
+      if (event.button || view.compositionStarted || view.state.readOnly) return;
+      event.preventDefault();
+      const start = view.posAtDOM(span);
+      const anchor = start + (this.display || view.state.sliceDoc(start, start + 1) === "\\" ? 2 : 1);
+      view.dispatch({ selection: { anchor }, scrollIntoView: true });
+      view.focus();
+    };
     return span;
+  }
+}
+
+class ReferencePreview extends WidgetType {
+  constructor(readonly mark: ReferenceMark) { super(); }
+  eq(other: ReferencePreview) {
+    const a = this.mark, b = other.mark;
+    return a.raw === b.raw && a.role === b.role && a.text === b.text &&
+      a.caption === b.caption && a.target === b.target && a.from === b.from;
+  }
+  toDOM(view: EditorView) {
+    const { from, text, raw, target, caption, role, space } = this.mark;
+    const root = document.createElement("span");
+    root.className = role === "caption" ? "cm-caption" :
+      role === "definition" ? "cm-definition" : "cm-reference";
+    if (space === "footnote" && role === "reference") root.classList.add("cm-super");
+    root.textContent = text;
+    if (caption !== undefined) {
+      try {
+        const body = document.createElement("span");
+        body.innerHTML = renderMarkdownHTML(caption);
+        root.append("　", body);
+        void enhanceMathPreview(body);
+      } catch {
+        root.textContent = raw;
+      }
+    }
+    root.title = target === undefined ? "单击编辑源码" : "单击编辑源码，Ctrl + 单击跳转到定义";
+    root.tabIndex = 0;
+    root.setAttribute("role", "button");
+    const edit = (event: MouseEvent | KeyboardEvent) => {
+      event.preventDefault();
+      if (view.state.readOnly || view.compositionStarted) return;
+      const anchor = (event.ctrlKey || event.metaKey) && target !== undefined ? target : from;
+      view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: "nearest" }) });
+      view.focus();
+    };
+    root.onmousedown = e => { if (!e.button) e.preventDefault(); };
+    root.onclick = edit;
+    root.onkeydown = e => { if (e.key === "Enter" || e.key === " ") edit(e); };
+    return root;
   }
 }
 
@@ -148,7 +198,7 @@ class TablePreview extends WidgetType {
       const line = view.state.doc.line(first + (row ? row + 1 : 0));
       const cells = readRow(line.text, line.from);
       event.preventDefault();
-      view.dispatch({ selection: cells ? selectCell(cells, col) : { anchor: line.from }, scrollIntoView: true });
+      view.dispatch(cells ? visitCell(cells, col) : { selection: { anchor: line.from }, scrollIntoView: true });
       view.focus();
     };
     return root;
@@ -264,13 +314,17 @@ function selectionLines(state: EditorState) {
 }
 
 function decorate(state: EditorState): DecorationSet {
-  const visible = selectionLines(state);
+  const cursor = tableCursor(state);
+  const lines = selectionLines(state);
+  const visible = cursor && cursor.row !== 1 ? cursor.rows[cursor.row].cells[cursor.col] : state.selection.main;
   const marks: Range<Decoration>[] = [];
   const hide = Decoration.replace({});
   const { pages } = indexedDocument(state.doc);
+  const refs = references(pages);
+  const foldedTables: { from: number; to: number }[] = [];
   for (let i = 1; i < pages.length; i++) {
     const from = pages[i - 1].endOffset;
-    if (from === pages[i].startOffset || (from >= visible.from && from <= visible.to)) continue;
+    if (from === pages[i].startOffset || (from >= lines.from && from <= lines.to)) continue;
     const line = state.doc.lineAt(from);
     if (line.text.trim() === "---") {
       marks.push(Decoration.replace({ widget: new PageBreak(i + 1) }).range(from, line.to));
@@ -278,9 +332,10 @@ function decorate(state: EditorState): DecorationSet {
   }
   syntaxTree(state).iterate({
     enter({ name, node, from, to }) {
+      if (name === "Image") return false;
       if (name === "FencedCode" || name === "CodeBlock") {
         if (name === "FencedCode" && node.parent?.name === "Document" &&
-            (to < visible.from || from > visible.to)) {
+            (to < lines.from || from > lines.to)) {
           const info = node.getChild("CodeInfo");
           if (info && state.sliceDoc(info.from, info.to).trim().toLowerCase() === "chart" &&
               node.getChildren("CodeMark").length === 2 && node.getChild("CodeText")) {
@@ -293,10 +348,15 @@ function decorate(state: EditorState): DecorationSet {
         return false;
       }
       if (name === "HTMLBlock") return false;
-      // Never decorate a selected line. CodeMirror owns composition, clipboard
-      // and selection, even when the selected range spans several paragraphs.
+      // Editing one token should not expose every other formula and link on
+      // the line. A range selection still reveals all its underlying source.
       if (from >= visible.from && to <= visible.to) return false;
-      if (from <= visible.to && to >= visible.from) return name === "Table" ? false : undefined;
+      if ((name === "ListMark" || name === "TaskMarker") && from >= lines.from && from <= lines.to) return false;
+      if (from <= visible.to && to >= visible.from && !name.startsWith("ATXHeading")) {
+        if ((name === "Table" && !cursor) || name === "Link" || name === "StrongEmphasis" ||
+            name === "Emphasis" || name === "Strikethrough" || name === "InlineCode" || inlineStyles.has(name)) return false;
+        return;
+      }
       if (from === to) return;
       const style = inlineStyles.get(name);
       if (style) {
@@ -313,7 +373,8 @@ function decorate(state: EditorState): DecorationSet {
           marks.push(bullet.range(from, to));
         }
       } else if (name === "Table" && node.parent?.name === "Document") {
-        const widget = new TablePreview(state.sliceDoc(from, to));
+        foldedTables.push({ from, to });
+        const widget = new TablePreview(refs.table(state.sliceDoc(from, to)));
         marks.push(Decoration.replace({ widget }).range(from, to));
         return false;
       } else if (name === "TaskMarker") {
@@ -322,7 +383,7 @@ function decorate(state: EditorState): DecorationSet {
       } else if (name === "InlineFormula" || name === "DisplayFormula") {
         const display = name === "DisplayFormula";
         const delimiter = display || state.sliceDoc(from, from + 1) === "\\" ? 2 : 1;
-        const widget = new Formula(state.sliceDoc(from + delimiter, to - delimiter), display);
+        const widget = new Formula(refs.equation(state.sliceDoc(from + delimiter, to - delimiter)), display);
         marks.push(Decoration.replace({ widget }).range(from, to));
       } else if (name.startsWith("ATXHeading")) {
         const level = name.slice(-1);
@@ -341,11 +402,29 @@ function decorate(state: EditorState): DecorationSet {
       }
     },
   });
+  let captionEnd = -1;
+  let table = 0;
+  for (const mark of refs.marks) {
+    const { from, to } = mark;
+    if (mark.inMath || !mark.reliable || from < captionEnd) continue;
+    if (mark.role === "caption") {
+      captionEnd = to;
+      if (from <= lines.to && to >= lines.from) continue;
+    }
+    while (table < foldedTables.length && foldedTables[table].to <= from) table++;
+    if (foldedTables[table]?.from <= from || (from <= visible.to && to >= visible.from)) continue;
+    if (mark.text) {
+      marks.push(Decoration.replace({ widget: new ReferencePreview(mark) }).range(from, to));
+    } else if (mark.missing.length || mark.duplicate.length) {
+      const title = mark.duplicate.length ? "定义重复，请检查标签" : "找不到引用的定义";
+      marks.push(Decoration.mark({ class: "cm-reference-error", attributes: { title } }).range(from, to));
+    }
+  }
   return Decoration.set(marks, true);
 }
 
 // Multiline replacements belong in a direct state field. Widgets render lazily
-// in the viewport, and moving inside the same line reuses the decoration set.
+// in the viewport. Moving within a plain text line reuses the decoration set.
 export const liveMarkdown = StateField.define<DecorationSet>({
   create: decorate,
   update(current, transaction) {
@@ -354,9 +433,11 @@ export const liveMarkdown = StateField.define<DecorationSet>({
     if (!transaction.docChanged && syntaxTree(before) === syntaxTree(after)) {
       if (!transaction.selection) return current;
       const a = selectionLines(before), b = selectionLines(after);
-      if (a.from === b.from && a.to === b.to) return current;
+      if (a.from === a.to && b.from === a.from && b.to === a.to) return current;
+      if (a.from === b.from && a.to === b.to && before.selection.main.empty && after.selection.main.empty &&
+          !/[|#*\x60_=+^~<$\\[@]/.test(after.doc.lineAt(a.from).text)) return current;
     }
     return decorate(after);
   },
-  provide: field => EditorView.decorations.from(field),
+  provide: field => [EditorView.decorations.from(field), liveTable],
 });

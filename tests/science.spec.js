@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { readFile } = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
 const esbuild = require("esbuild");
 
@@ -30,10 +31,15 @@ async function openManuscript(page, name, source) {
   return blocked;
 }
 
-async function offlinePresentation(page, testInfo) {
+async function offlinePresentation(page, testInfo, review = []) {
   await page.click("#file-button");
   const download = page.waitForEvent("download");
   await page.click('[data-action="html"]');
+  if (review.length) {
+    await expect(page.locator("#prompt-dialog")).toBeVisible();
+    for (const message of review) await expect(page.locator("#prompt-locations")).toContainText(message);
+    await page.click("#prompt-accept");
+  }
   const file = testInfo.outputPath("science.html");
   await (await download).saveAs(file);
   const viewer = await page.context().newPage();
@@ -149,7 +155,7 @@ test("unsupported diagrams, invalid math and unavailable TikZ keep source and re
   await expect(preview).toContainText("\\draw (0,0)");
   expect(blocked).toEqual([]);
 
-  const viewer = await offlinePresentation(page, testInfo);
+  const viewer = await offlinePresentation(page, testInfo, ["Mermaid", "公式", "TikZ"]);
   expect(blocked).toContain("https://tikzjax.com/v1/tikzjax.js");
   const slide = viewer.locator("section:visible");
   await expect(slide.locator("img")).toHaveCount(0);
@@ -159,4 +165,52 @@ test("unsupported diagrams, invalid math and unavailable TikZ keep source and re
   const status = page.locator("#status-bar");
   for (const warning of ["降级", "Mermaid", "公式", "TikZ"]) await expect(status).toContainText(warning);
   await expect(page.locator("iframe")).toHaveCount(0);
+});
+
+test("public copy omits speaker notes from titles, body and metadata and typesets local commands", async ({ page }, info) => {
+  const source = [
+    "\\begin{frame}{公开<!-- PRIVATE -->标题}", "% PRIVATE", "公开结果",
+    "\\note[item]{PRIVATE", "---", "# PRIVATE", "}",
+    "$$\\newcommand{\\foo}{x}\\foo$$", "\\end{frame}",
+  ].join("\n");
+  await openManuscript(page, "review.tex", source);
+  await expect(page.locator("#page-count")).toHaveText("1 / 1");
+  await expect(page.locator("#md-preview h1")).toHaveText("公开标题");
+  await expect(page.locator("#md-preview")).not.toContainText("PRIVATE");
+  await expect(page.locator("#md-preview .katex")).toBeVisible();
+  const viewer = await offlinePresentation(page, info, ["注释", "备注"]);
+  await expect(viewer).toHaveTitle("公开标题");
+  await expect(viewer.locator("section:visible")).toContainText("公开结果");
+  await inspectVector(viewer.locator("section:visible img"));
+  expect(await readFile(info.outputPath("science.html"), "utf8")).not.toContain("PRIVATE");
+  await expect(page.locator(".cm-content")).toContainText("PRIVATE");
+});
+
+test("unrecoverable overflow blocks download and links back to the row containing the extra field", async ({ page }) => {
+  const source = "# 首页\n---\n# 实验记录\n\nA | B\n---|---\n12 | 34 | 99999";
+  await openManuscript(page, "table.md", source);
+  const downloads = [];
+  page.on("download", file => downloads.push(file));
+  await page.click("#file-button");
+  await page.click('[data-action="html"]');
+  await expect(page.locator("#prompt-dialog")).toBeVisible();
+  const link = page.locator("#prompt-locations button");
+  await expect(link).toContainText(/第 2 页.*行 5.*3 列.*2 列/);
+  await expect(page.locator("#prompt-accept")).toBeHidden();
+  await link.click();
+  await expect(page.locator("#page-count")).toHaveText("2 / 2");
+  await expect(page.locator(".cm-content")).toContainText("99999");
+  expect(downloads).toEqual([]);
+});
+
+test("returning from the final render review never starts a download", async ({ page }) => {
+  await openManuscript(page, "image.md", "# 结果\n\n![实验数据](./figures/result.png)");
+  const downloads = [];
+  page.on("download", file => downloads.push(file));
+  await page.click("#file-button");
+  await page.click('[data-action="html"]');
+  await expect(page.locator("#prompt-locations")).toContainText("图片加载失败");
+  await page.click('#prompt-dialog button[value="cancel"]');
+  await expect(page.locator("#status-bar")).toHaveText("已取消导出。");
+  expect(downloads).toEqual([]);
 });

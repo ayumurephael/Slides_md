@@ -1,5 +1,5 @@
 import type { EditorView } from "@codemirror/view";
-import { formatSelection, linkSelection, type FormatAction } from "./format-actions";
+import { pageSelectionWarning, formatSelection, linkSelection, type FormatAction } from "./format-actions";
 import "./insert-menu.css";
 
 const commands: [FormatAction | "link" | "image", string, string, string?][] = [
@@ -38,6 +38,12 @@ export function createInsertMenu(view: EditorView, pickImage: () => void) {
   const allowed = () => !view.state.readOnly && !view.compositionStarted;
   function open(link: boolean) {
     if (!allowed()) return;
+    const warning = pageSelectionWarning(view.state);
+    if (warning) {
+      view.dispatch(warning);
+      view.focus();
+      return;
+    }
     list.hidden = help.hidden = link;
     form.hidden = !link;
     heading.textContent = link ? "插入链接" : "插入与格式";

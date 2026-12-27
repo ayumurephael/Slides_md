@@ -26,7 +26,7 @@ function styled(state: EditorState) {
   return spans;
 }
 
-test("scientific inline formatting follows the preview and reveals the full active line", () => {
+test("scientific inline formatting reveals only the active token", () => {
   const doc = "\n中文==重点==测试、++变量名++，x^2^ 和 H~2~O\n\n==a====b==";
   const state = editor(doc);
   expect(styled(state)).toEqual([
@@ -35,7 +35,7 @@ test("scientific inline formatting follows the preview and reveals the full acti
   ]);
   expect(hidden(state)).toEqual(["==", "==", "++", "++", "^", "^", "~", "~", "==", "==", "==", "=="]);
   const active = state.update({ selection: { anchor: doc.indexOf("变量") } }).state;
-  expect(hidden(active)).toEqual(["==", "==", "==", "=="]);
+  expect(hidden(active)).toEqual(["==", "==", "^", "^", "~", "~", "==", "==", "==", "=="]);
   expect(active.sliceDoc()).toBe(doc);
 });
 
@@ -84,16 +84,18 @@ test("scripts accept escaped spaces and preserve the source when selected", () =
   const state = editor(doc);
   expect(styled(state)).toEqual([["cm-super", "a\\ b"], ["cm-sub", "a\\~b"]]);
   expect(hidden(state)).toEqual(["^", "\\", "^", "~", "\\", "~"]);
-  expect(hidden(state.update({ selection: { anchor: 5 } }).state)).toEqual([]);
+  expect(hidden(state.update({ selection: { anchor: 5 } }).state)).toEqual(["~", "\\", "~"]);
   expect(state.sliceDoc()).toBe(doc);
 });
 
-test("math and emphasis decorate only inactive lines, never changing the copied source", () => {
+test("math and emphasis stay formatted next to active prose and reveal a selected range", () => {
   const source = "# 标题\n第二行有 **重点** 和 $x^2$\n\n$$\na+b\n$$";
   let state = editor(source);
   expect(hidden(state)).toEqual(["**", "**", "$x^2$", "$$\na+b\n$$"]);
   state = state.update({ selection: { anchor: 8 } }).state;
-  expect(hidden(state)).toEqual(["# ", "$$\na+b\n$$"]);
+  expect(hidden(state)).toEqual(["# ", "**", "**", "$x^2$", "$$\na+b\n$$"]);
+  state = state.update({ selection: { anchor: source.indexOf("x^2") } }).state;
+  expect(hidden(state)).toEqual(["# ", "**", "**", "$$\na+b\n$$"]);
   state = state.update({ selection: { anchor: 0, head: state.doc.length } }).state;
   expect(hidden(state)).toEqual([]);
   expect(state.sliceDoc()).toBe(source);
@@ -104,12 +106,31 @@ test("escaped dollars, price pairs, and nested markdown in code stay raw", () =>
   expect(hidden(editor(doc))).toEqual(["\u0060", "\u0060"]);
 });
 
-test("tables return to source while editing cells and task markers never appear in code", () => {
+test("only the selected cell returns to source, keeping other formulas rendered", () => {
   const table = "| t | y |\n|---|---|\n| 0 | $x$ |";
   const state = editor("# 标题\n\n" + table + "\n\n- [x] 完成\n\n~~~\n- [ ] 代码\n~~~");
   expect(hidden(state)).toEqual([table, "- ", "[x]"]);
   const active = state.update({ selection: { anchor: 9 } }).state;
-  expect(hidden(active)).toEqual(["# ", "- ", "[x]"]);
+  expect(hidden(active)).toEqual(["# ", "$x$", "- ", "[x]"]);
+  const formula = active.update({ selection: { anchor: active.sliceDoc().indexOf("x$") } }).state;
+  expect(hidden(formula)).toEqual(["# ", "- ", "[x]"]);
+  expect(formula.sliceDoc()).toBe(state.sliceDoc());
+});
+
+test("captions, citations, footnotes and equation labels render without changing the manuscript", () => {
+  const source = [
+    "标题", "", ": 轨迹 {#fig:trace}", "", "参见 @fig:trace 与 \\eqref{x} [@author] [^n]。",
+    "", "$$x=2\\label{x}$$", "", "[@author]: 论文", "[^n]: 原始记录", "", "参见 @fig:missing。",
+  ].join("\n");
+  const state = editor(source);
+  expect(hidden(state)).toEqual([
+    ": 轨迹 {#fig:trace}", "@fig:trace", "\\eqref{x}", "[@author]", "[^n]", "$$x=2\\label{x}$$",
+    "[@author]:", "[^n]:",
+  ]);
+  expect(styled(state)).toContainEqual(["cm-reference-error", "@fig:missing"]);
+  const active = state.update({ selection: { anchor: source.indexOf("轨迹") } }).state;
+  expect(hidden(active)).not.toContain(": 轨迹 {#fig:trace}");
+  expect(active.sliceDoc()).toBe(source);
 });
 
 test("page labels follow the section scanner and preserve literal markers", () => {

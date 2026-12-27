@@ -1,0 +1,68 @@
+#md-editor .cm-image-data,
+#md-editor .cm-image-preview {
+  display: inline-flex;
+  vertical-align: middle;
+  max-width: 100%;
+  gap: .36em;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 2px 6px;
+  color: var(--forest);
+  background: var(--wash);
+  font: 12px/1.4 var(--ui);
+  cursor: pointer;
+}
+#md-editor .cm-image-preview {
+  flex-direction: column;
+  padding: 5px;
+  margin-block: 4px;
+  border-color: transparent;
+  background: transparent;
+}
+#md-editor .cm-image-preview img {
+  max-width: 100%;
+  max-height: min(32vh, 320px);
+  object-fit: contain;
+  border-radius: 3px;
+}
+#md-editor .cm-image-preview .image-caption {
+  max-width: 100%;
+  color: var(--subtle);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+#md-editor :is(.cm-image-preview, .cm-image-data):is(:hover, :focus-visible) {
+  background: var(--wash);
+  border-color: var(--accent);
+}
+#image-editor { width: min(420px, calc(100vw - 22px)); }
+#image-editor .image-view {
+  display: grid;
+  place-items: center;
+  min-height: 54px;
+  background: var(--wash);
+  padding: 8px;
+  border-radius: 6px;
+}
+#image-editor img { max-width: 100%; max-height: min(26vh, 220px); object-fit: contain; }
+#image-editor label { display: grid; gap: 4px; margin-block: 10px; }
+#image-editor input:not([hidden]) {
+  width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--paper); color: var(--ink); padding: 5px 7px;
+}
+#image-editor .image-info {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+}
+#image-editor output, #md-editor .cm-search-summary { font: 12px/1.5 var(--ui); color: var(--subtle); }
+#image-editor [data-replace] { color: var(--forest); }
+#image-editor [data-delete] { margin-right: auto; color: var(--accent); }
+#image-editor [role=alert] { color: #983033; }
+#image-editor .dialog-actions { flex-wrap: wrap; }
+#md-editor .cm-search-summary { background: var(--wash); padding: 2px 9px 6px; }
+@media (max-width: 350px), (max-height: 600px) {
+  #image-editor { padding: 12px; }
+  #image-editor img { max-height: 96px; }
+  #image-editor .dialog-actions { margin-top: 8px; gap: 2px; }
+}

@@ -1,9 +1,10 @@
 {
   "name": "slides-md",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "PowerPoint Markdown Add-in with LaTeX math support",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:hosted": "node scripts/build.mjs --hosted",
     "build:writer": "node scripts/writer.mjs",
     "dev": "node scripts/build.mjs --serve",
     "preview": "node scripts/preview.mjs",
@@ -30,6 +31,7 @@
     "@mathjax/mathjax-newcm-font": "^4",
     "@mathjax/src": "^4",
     "dompurify": "^3.5.2",
+    "fflate": "0.8.4",
     "html2canvas": "^1.4.1",
     "katex": "^0.19.2",
     "markdown-it": "^14.4.0",
