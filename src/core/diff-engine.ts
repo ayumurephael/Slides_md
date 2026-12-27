@@ -4,7 +4,7 @@ import type { ShapeSnapshot } from "../office/contract";
 export const RENDER_STATE_VERSION = 3;
 // Increment this for incompatible layout/theme changes. The snapshot schema
 // stays readable so a reflow can still identify and retire the old objects.
-export const LAYOUT_REVISION = 2;
+export const LAYOUT_REVISION = 3;
 export interface RenderState {
   version?: number;
   fingerprints: string[];

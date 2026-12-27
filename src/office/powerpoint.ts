@@ -271,6 +271,33 @@ async function rollback(slideId: string, created: Created): Promise<void> {
   });
 }
 
+const promptTypes = new Set([
+  "Title", "CenterTitle", "Subtitle", "Body", "Content", "VerticalTitle", "VerticalBody", "VerticalContent",
+]);
+
+// Default layouts show large "click to add..." prompts even when a slide
+// will print cleanly. Keep the placeholders, below our paper but in their
+// original relative order. Never move populated placeholders or page fields.
+async function lowerEmptyPrompts(ctx: Context, slide: PowerPoint.Slide, ids: string[]) {
+  if (!ids.length) return;
+  const advanced = supports("PowerPointApi", "1.10");
+  const prompts = ids.map(id => {
+    const shape = slide.shapes.getItem(id);
+    shape.load("zOrderPosition");
+    const format = shape.placeholderFormat.load("type,containedType");
+    const frame = advanced ? shape.getTextFrameOrNullObject().load("hasText") : null;
+    return { shape, format, frame };
+  });
+  await ctx.sync();
+  const empty = prompts.filter(({ format, frame }) =>
+    promptTypes.has(format.type) && format.containedType === null &&
+    (!frame || frame.isNullObject || frame.hasText === false));
+  if (!empty.length) return;
+  empty.sort((a, b) => b.shape.zOrderPosition - a.shape.zOrderPosition);
+  for (const { shape } of empty) shape.setZOrder("SendToBack");
+  await ctx.sync();
+}
+
 async function draw(slideId: string, items: Item[]): Promise<ShapeSnapshot[]> {
   if (!items.length) return [];
   requireWritable();
@@ -285,11 +312,13 @@ async function draw(slideId: string, items: Item[]): Promise<ShapeSnapshot[]> {
   try {
     return await PowerPoint.run(async ctx => {
       const slide = ctx.presentation.slides.getItem(slideId);
-      slide.shapes.load("items/name");
+      const hasPaper = items.some(item => item.type === "rect" && item.backdrop);
+      slide.shapes.load(hasPaper ? "items/name,items/id,items/type" : "items/name");
       await ctx.sync();
       if (slide.shapes.items.some(shape => names.has(shape.name))) {
         throw new Error("目标页已有同名对象，请重试。");
       }
+      const prompts = hasPaper ? slide.shapes.items.filter(s => s.type === "Placeholder").map(s => s.id) : [];
       // Preserve z-order, batching adjacent native objects into one write.
       let pending: NativeItem[] = [];
       for (const item of items) {
@@ -307,6 +336,7 @@ async function draw(slideId: string, items: Item[]): Promise<ShapeSnapshot[]> {
           rows.some(({ value }) => !matchesCreated(value, created.get(value.id)!))) {
         throw new Error("新对象与写入计划不符，已停止替换。");
       }
+      await lowerEmptyPrompts(ctx, slide, prompts);
       return rows.map(({ value }) => value);
     });
   } catch (error) {

@@ -16,6 +16,7 @@ const text: Drawing & { name: string } = {
   ],
 };
 const rect: Drawing & { name: string } = { ...box, name: "SlideMD_a_e1_0", type: "rect", fill: "#ccc" };
+const paper = { ...rect, name: "SlideMD_a_e0_1", backdrop: true };
 const image: Drawing & { name: string } = {
   ...box, name: "SlideMD_a_e2_0", type: "media", alt: "x 的平方",
   media: { kind: "svg", data: "<svg/>", widthPt: 17, heightPt: 22 },
@@ -179,11 +180,48 @@ describe("PowerPoint adapter", () => {
 
   test("PowerPoint 1.8 sends only the template backdrop behind the user's artwork", async () => {
     const { b } = mockHost({ advanced: false });
-    const background = { ...rect, name: "SlideMD_a_e0_1", backdrop: true };
-    await powerpoint.draw("b", [background, rect, text]);
+    await powerpoint.draw("b", [paper, rect, text]);
     const [title, rule, backdrop, manual] = b.shapes.items;
     expect(backdrop.setZOrder).toHaveBeenCalledWith("SendToBack");
     for (const shape of [title, rule, manual]) expect(shape.setZOrder).not.toHaveBeenCalled();
+  });
+
+  test.each([true, false])("only empty layout prompts go behind the paper, keeping z-order (1.10=%s)", async advanced => {
+    const { b } = mockHost({ advanced });
+    function placeholder(type: string, containedType: string | null | undefined, zOrderPosition: number, hasText = false) {
+      const frame = { hasText, isNullObject: false, load() { return this; } };
+      return Object.assign(b.add("Placeholder", "", box), {
+        zOrderPosition,
+        placeholderFormat: { type, containedType, load() { return this; } },
+        getTextFrameOrNullObject: jest.fn(() => frame),
+      });
+    }
+    const upper = placeholder("Title", null, 5);
+    const lower = placeholder("Content", null, 2);
+    const protectedShapes = [
+      placeholder("Footer", null, 1), placeholder("Title", "TextBox", 4, true),
+      placeholder("Content", "Image", 6), placeholder("Body", undefined, 7),
+    ];
+    if (advanced) protectedShapes.push(placeholder("Body", null, 8, true));
+    const created = await powerpoint.draw("b", [paper, text, image]);
+    expect(created).toHaveLength(3);
+    expect(upper.setZOrder).toHaveBeenCalledWith("SendToBack");
+    expect(lower.setZOrder).toHaveBeenCalledWith("SendToBack");
+    expect(upper.setZOrder.mock.invocationCallOrder[0]).toBeLessThan(lower.setZOrder.mock.invocationCallOrder[0]);
+    for (const shape of protectedShapes) expect(shape.setZOrder).not.toHaveBeenCalled();
+    for (const shape of [upper, lower, ...protectedShapes]) {
+      expect(shape.delete).not.toHaveBeenCalled();
+      if (!advanced) expect(shape.getTextFrameOrNullObject).not.toHaveBeenCalled();
+    }
+  });
+
+  test("leaves placeholders alone on incremental updates and failed writes", async () => {
+    const { b } = mockHost({ failInsert: true });
+    const prompt = b.add("Placeholder", "", box);
+    await powerpoint.draw("b", [text]);
+    await expect(powerpoint.draw("b", [paper, image])).rejects.toThrow("图片插入失败");
+    expect(prompt.setZOrder).not.toHaveBeenCalled();
+    expect(prompt.delete).not.toHaveBeenCalled();
   });
 
   test("does not report cleanup as successful when a shape remains after delete", async () => {

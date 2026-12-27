@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-Check a saved calibration deck produced from one blank slide by Slides MD.
+Check an in-place three-slide calibration deck or its legacy four-slide equivalent.
 This script only reads the ZIP package. It does not open Office or run embedded content.
 #>
 [CmdletBinding()]
