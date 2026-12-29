@@ -6,7 +6,7 @@ const { resolve } = require("node:path");
 const file = resolve("release", "Slides-MD-Writer.html");
 
 test("portable writer opens offline, previews math, saves Markdown and exports a runnable deck", async ({page, context}, testInfo) => {
-  test.skip(!existsSync(file), "Run npm run build:writer to include the portable editor.");
+  expect(existsSync(file), "Run npm run build:writer before the browser suite.").toBe(true);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   await context.setOffline(true);

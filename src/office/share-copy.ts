@@ -78,7 +78,7 @@ function scrub(parts: Unzipped, verifyOnly: boolean) {
   return count;
 }
 
-export function cleanCopy(data: Uint8Array) {
+function cleanCopy(data: Uint8Array) {
   const parts = unpack(data);
   const count = scrub(parts, false);
   const bytes = zipSync(parts, { level: 1 });
@@ -94,7 +94,7 @@ function officeResult<T>(start: (cb: (result: Office.AsyncResult<T>) => void) =>
   }));
 }
 
-export async function readPresentation() {
+async function readPresentation() {
   const doc = Office.context.document;
   if (!doc.getFileAsync) throw new Error("此宿主不能读取快照，请保存后从文件菜单选择本地 PPTX。");
   const file = await officeResult<Office.File>(done =>

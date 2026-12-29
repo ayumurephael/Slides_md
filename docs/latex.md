@@ -41,7 +41,7 @@ $$
 \end{frame}
 ```
 
-检查第一页的反应箭头、下标、导数和 `(A.1)` 引用。第二页检查四行矩阵两侧的大括号、TikZ 方向箭头。再断开 TikZJax 网络连接并修改线段，核对降级提示和源码。用 `npm test -- src/core/math-renderer.test.ts src/core/latex-input.test.ts src/core/media.test.ts` 运行本地回归。单元测试不覆盖真实 PowerPoint 插入。
+检查第一页的反应箭头、下标、导数和 `(A.1)` 引用。第二页检查四行矩阵两侧的大括号、TikZ 方向箭头。再断开 TikZJax 网络连接并修改线段，核对降级提示和源码。用 `npm test -- src/core/media/math-renderer.test.ts src/core/document/latex-input.test.ts src/core/media/media.test.ts` 运行本地回归。单元测试不覆盖真实 PowerPoint 插入。
 
 ## 为什么需要单独的 TeX 编译路线
 

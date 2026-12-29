@@ -1,8 +1,8 @@
 import { powerpoint } from "./powerpoint";
 import type { Box, Drawing } from "./contract";
-import { toPng } from "../core/media";
+import { toPng } from "../core/media/media";
 
-jest.mock("../core/media", () => ({
+jest.mock("../core/media/media", () => ({
   toPng: jest.fn(async media => ({ ...media, kind: "png", data: "raw" })),
 }));
 

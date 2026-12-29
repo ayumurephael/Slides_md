@@ -1,9 +1,9 @@
-import { renderMarkdownHTML } from "../core/markdown-parser";
+import { renderMarkdownHTML } from "../core/document/markdown-parser";
 import { getFontState, getRenderOptions, updateFontState } from "../fonts/font-manager";
-import { slideTheme } from "../core/slide-theme";
-import { enhanceMathPreview } from "../core/math-preview";
-import { buildSlideHTML } from "../core/html-export";
-import { pageSize } from "../core/workspace";
+import { slideTheme } from "../core/layout/slide-theme";
+import { enhanceMathPreview } from "../core/media/math-preview";
+import { buildSlideHTML } from "../core/export/html-export";
+import { pageSize } from "../core/sync/workspace";
 import { powerpoint } from "../office/powerpoint";
 import { isWriterWindow } from "../office/writer-window";
 import type { PageSize } from "../office/contract";

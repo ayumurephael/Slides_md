@@ -1,5 +1,5 @@
 import type { Text } from "@codemirror/state";
-import { parseSlideSections } from "../core/sections";
+import { parseSlideSections } from "../core/document/sections";
 
 export type Scope = "current" | "all";
 

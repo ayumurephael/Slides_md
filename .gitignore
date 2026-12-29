@@ -17,7 +17,8 @@ certs/
 Thumbs.db
 Desktop.ini
 
-# IDE
+# Local tools and editors
+.claude/settings.local.json
 .vscode/
 .idea/
 *.swp

@@ -1,5 +1,5 @@
-import { getQualityKey, RENDER_QUALITY_PRESETS, setRenderQuality } from "../core/render-config";
-import { LAYOUT_OPTIONS, type LayoutType } from "../core/slide-layouts";
+import { getQualityKey, RENDER_QUALITY_PRESETS, setRenderQuality } from "../core/media/render-config";
+import { LAYOUT_OPTIONS, type LayoutType } from "../office/slide-layouts";
 import { detectFonts, fonts, type FontKey } from "../fonts/font-catalog";
 import { getFontState, parsePreferences, updateFontState } from "../fonts/font-manager";
 

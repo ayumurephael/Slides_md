@@ -1,5 +1,5 @@
-import type { LayoutType } from "../core/slide-layouts";
-import type { Media } from "../core/media";
+import type { LayoutType } from "./slide-layouts";
+import type { Media } from "../core/media/media";
 
 export interface Box {
   left: number;

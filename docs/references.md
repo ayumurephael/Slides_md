@@ -61,7 +61,7 @@ $$T(t)=20+4t\label{eq:line}$$
 - 引用按当前稿件计算，尚未合并外部 `.bib` 文件，也不执行 BibTeX、Biber 或 CSL 样式。文献内容及顺序由作者维护。
 - 编号和题注是可见文本，未生成跳转链接或 Office 动态域。图注与图形不会自动组合为单个对象。
 - 脚注建议写成单段。若一页只包含已移至引用页的脚注定义，该页可能空白。可将定义放在有正文的页面末尾。
-- 单页写入根据已保存的整稿计算编号，涉及变化的引用页会一并列出，经确认后联动更新。若其他页也有未提交的修改，请选择整稿同步。实现见 [document-references.ts](../src/core/document-references.ts)，回归用例见 [document-references.test.ts](../src/core/document-references.test.ts)。
+- 单页写入根据已保存的整稿计算编号，涉及变化的引用页会一并列出，经确认后联动更新。若其他页也有未提交的修改，请选择整稿同步。实现见 [document-references.ts](../src/core/document/document-references.ts)，回归用例见 [document-references.test.ts](../src/core/document/document-references.test.ts)。
 
 ## 长稿性能复测
 
@@ -69,7 +69,7 @@ $$T(t)=20+4t\label{eq:line}$$
 
 ```powershell
 $env:SLIDES_MD_BENCHMARK = "1"
-node node_modules/jest/bin/jest.js --runInBand src/core/long-manuscript.test.ts
+node node_modules/jest/bin/jest.js --runInBand src/core/document/long-manuscript.test.ts
 Remove-Item Env:SLIDES_MD_BENCHMARK
 ```
 

@@ -1,5 +1,5 @@
-import { activeSection, parseSlideSections, type SlideSection } from "../core/sections";
-import { derivePages } from "../core/document-references";
+import { activeSection, parseSlideSections, type SlideSection } from "../core/document/sections";
+import { derivePages } from "../core/document/document-references";
 
 export function createSlideNavigator(
   jump: (offset: number) => void,

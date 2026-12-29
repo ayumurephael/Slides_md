@@ -1,20 +1,9 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./fixtures/taskpane");
 const fs = require("node:fs/promises");
-const esbuild = require("esbuild");
-
-let server, origin;
-test.beforeAll(async () => {
-  server = await esbuild.context({});
-  const { port } = await server.serve({
-    host: "127.0.0.1", port: 0, servedir: process.env.SLIDES_TEST_DIST || "dist",
-  });
-  origin = "http://127.0.0.1:" + port;
-});
-test.afterAll(async () => { await server?.dispose(); });
 
 async function load(page, source) {
   await page.route("https://**", route => route.abort());
-  await page.goto(origin + "/taskpane.html");
+  await page.goto("/taskpane.html");
   await page.locator("#import-file").setInputFiles({ name: "images.md", mimeType: "text/markdown", buffer: Buffer.from(source) });
   await expect(page.locator(".cm-image-preview").first()).toBeVisible();
 }

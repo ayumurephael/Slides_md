@@ -8,7 +8,7 @@ let service, origin;
 test.beforeAll(async () => {
   service = await esbuild.context({
     stdin: {
-      contents: 'export { buildHTML } from "./src/core/html-export"; export { DEFAULT_RENDER_OPTIONS } from "./src/types/ir"',
+      contents: 'export { buildHTML } from "./src/core/export/html-export"; export { DEFAULT_RENDER_OPTIONS } from "./src/types/ir"',
       resolveDir: process.cwd(),
     },
     write: false, bundle: true, splitting: true, format: "esm", outdir: "coverage/player-memory",

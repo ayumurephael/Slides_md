@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand",
     "test:browser": "playwright test",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check:docs": "node scripts/check-docs.mjs",
+    "check": "npm run typecheck && npm test && npm run check:docs && npm run build"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

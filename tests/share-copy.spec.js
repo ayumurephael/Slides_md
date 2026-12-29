@@ -1,17 +1,9 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./fixtures/taskpane");
 const { readFile } = require("node:fs/promises");
 const { strFromU8, strToU8, unzipSync, zipSync } = require("fflate");
-const esbuild = require("esbuild");
 
-let service, origin;
-test.beforeAll(async () => {
-  service = await esbuild.context({});
-  const { port } = await service.serve({ host: "127.0.0.1", port: 0, servedir: "dist" });
-  origin = "http://127.0.0.1:" + port;
-});
-test.afterAll(async () => { await service?.dispose(); });
-test.beforeEach(async ({ page }) => {
-  await page.route("**/*", route => route.request().url().startsWith(origin + "/") ? route.continue() : route.abort());
+test.beforeEach(async ({ page, baseURL }) => {
+  await page.route("**/*", route => route.request().url().startsWith(baseURL + "/") ? route.continue() : route.abort());
 });
 
 const app = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
@@ -85,7 +77,7 @@ async function verifyDownload(page, original, name) {
 }
 
 test("PPTX sharing only downloads a reviewed copy and preserves slides, relationships, images and other add-ins", async ({ page }) => {
-  await page.goto(origin + "/taskpane.html");
+  await page.goto("/taskpane.html");
   const original = fixture();
   const input = { name: "校准.pptx", mimeType: mime, buffer: Buffer.from(zipSync(original)) };
   const downloads = [];
@@ -109,7 +101,7 @@ test("PPTX sharing only downloads a reviewed copy and preserves slides, relation
 });
 
 test("damaged packages, foreign settings with an ambiguous owner and signed presentations cannot be downloaded", async ({ page }) => {
-  await page.goto(origin + "/taskpane.html");
+  await page.goto("/taskpane.html");
   await page.locator(".cm-content").waitFor();
   const downloads = [];
   page.on("download", file => downloads.push(file));
@@ -167,7 +159,7 @@ test("a failed Office snapshot closes its file, sends no download and can be ret
   // Use uncompressed synthetic padding so the 1 MiB Office boundary is real.
   parts["ppt/media/extra.bin"] = new Uint8Array(1024 * 1024);
   await page.addInitScript(installSnapshot, Buffer.from(zipSync(parts, { level: 0 })).toString("base64"));
-  await page.goto(origin + "/taskpane.html");
+  await page.goto("/taskpane.html");
   await expect(page.locator("#connection")).toHaveText("PowerPoint");
   const downloads = [];
   page.on("download", file => downloads.push(file));

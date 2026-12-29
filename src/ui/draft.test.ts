@@ -1,6 +1,6 @@
 import { Draft } from "./draft";
 import { getFontState, parsePreferences, updateFontState } from "../fonts/font-manager";
-import { getQualityKey, setRenderQuality } from "../core/render-config";
+import { getQualityKey, setRenderQuality } from "../core/media/render-config";
 
 test("single-page mode is determined by source origin, not by the number of delimiters", () => {
   const draft = new Draft();

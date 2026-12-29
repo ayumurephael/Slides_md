@@ -1,13 +1,4 @@
-const { test, expect } = require("@playwright/test");
-const esbuild = require("esbuild");
-
-let service, origin;
-test.beforeAll(async () => {
-  service = await esbuild.context({});
-  const server = await service.serve({ host: "127.0.0.1", port: 0, servedir: "dist" });
-  origin = "http://127.0.0.1:" + server.port;
-});
-test.afterAll(async () => { await service?.dispose(); });
+const { test, expect } = require("./fixtures/taskpane");
 
 // Only replace the two Office globals. The application still runs its actual
 // editor, layout, media conversion, Office adapter and document settings code.
@@ -131,7 +122,7 @@ function installOffice() {
 async function loadPane(page, office = true) {
   await page.route("https://appsforoffice.microsoft.com/**", route => route.abort());
   if (office) await page.addInitScript(installOffice);
-  await page.goto(origin + "/taskpane.html");
+  await page.goto("/taskpane.html");
   await expect(page.locator(".cm-content")).toBeVisible();
   if (office) await expect(page.locator("#connection")).toHaveText("PowerPoint");
 }

@@ -1,5 +1,5 @@
-import type { Diagnostic } from "../core/validation";
-import type { TargetChoice, TargetDecision } from "../core/write-plan";
+import type { Diagnostic } from "../core/document/validation";
+import type { TargetChoice, TargetDecision } from "../core/sync/write-plan";
 
 interface Review {
   issues?: Diagnostic[];

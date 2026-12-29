@@ -1,27 +1,17 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./fixtures/taskpane");
 const { readFile } = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
-const esbuild = require("esbuild");
-
-let server, origin;
-
-test.beforeAll(async () => {
-  server = await esbuild.context({});
-  const { port } = await server.serve({ host: "127.0.0.1", port: 0, servedir: "dist" });
-  origin = "http://127.0.0.1:" + port;
-});
-test.afterAll(async () => { await server?.dispose(); });
 
 // Allow split bundles and fonts from this build only. No test needs a CDN or a real document.
-async function openManuscript(page, name, source) {
+async function openManuscript(page, baseURL, name, source) {
   const blocked = [];
   await page.context().route(/^https?:/, route => {
     const url = new URL(route.request().url());
-    if (url.origin === origin) return route.continue();
+    if (url.origin === baseURL) return route.continue();
     if (url.hostname !== "appsforoffice.microsoft.com") blocked.push(url.href);
     return route.abort();
   });
-  await page.goto(origin + "/taskpane.html");
+  await page.goto("/taskpane.html");
   await expect(page.locator(".cm-content")).toBeVisible();
   await page.locator("#import-file").setInputFiles({
     name, mimeType: name.endsWith(".tex") ? "application/x-tex" : "text/markdown",
@@ -71,7 +61,7 @@ async function inspectVector(img) {
   return details;
 }
 
-test("TeX frames preserve chemistry, physics, cross-references and matrices in offline HTML", async ({ page }, testInfo) => {
+test("TeX frames preserve chemistry, physics, cross-references and matrices in offline HTML", async ({ page, baseURL }, testInfo) => {
   const source = String.raw`\documentclass{beamer}
 \usepackage{amsmath}
 \begin{document}
@@ -91,7 +81,7 @@ $$\dv{c}{t} = -kc \tag{A.1}\label{rate}$$
 $$\begin{Bmatrix}a&b\\c&d\\e&f\\g&h\end{Bmatrix}$$
 \end{frame}
 \end{document}`;
-  const blocked = await openManuscript(page, "kinetics.tex", source);
+  const blocked = await openManuscript(page, baseURL, "kinetics.tex", source);
   const preview = page.locator("#md-preview");
   await expect(page.locator("#page-count")).toHaveText("1 / 2");
   await expect(preview.locator("h1")).toHaveText("反应速率");
@@ -123,12 +113,12 @@ $$\begin{Bmatrix}a&b\\c&d\\e&f\\g&h\end{Bmatrix}$$
   expect(blocked).toEqual([]);
 });
 
-test("Mermaid labels survive SVG export while raw HTML stays literal", async ({ page }, testInfo) => {
+test("Mermaid labels survive SVG export while raw HTML stays literal", async ({ page, baseURL }, testInfo) => {
   const literal = "<script>window.scienceExample = true</script>";
   const source = [
     "# 校准流程", "", literal, "", "```mermaid", "flowchart LR", "A[取样] --> B[校准] --> C[复核]", "```",
   ].join("\n");
-  const blocked = await openManuscript(page, "process.md", source);
+  const blocked = await openManuscript(page, baseURL, "process.md", source);
   const preview = page.locator("#md-preview");
   const checkContent = async (root, img) => {
     const graph = await inspectVector(img);
@@ -143,12 +133,12 @@ test("Mermaid labels survive SVG export while raw HTML stays literal", async ({ 
   expect(blocked).toEqual([]);
 });
 
-test("unsupported diagrams, invalid math and unavailable TikZ keep source and report fallback", async ({ page }, testInfo) => {
+test("unsupported diagrams, invalid math and unavailable TikZ keep source and report fallback", async ({ page, baseURL }, testInfo) => {
   const source = [
     "# 保存原文", "", "```mermaid", "flowchart LR", "A --> B", "style A fill:red", "```", "",
     "$$\\unknownCommand{x}$$", "", "```tikz", "\\draw (0,0) -- (1,1);", "```",
   ].join("\n");
-  const blocked = await openManuscript(page, "fallback.md", source);
+  const blocked = await openManuscript(page, baseURL, "fallback.md", source);
   const preview = page.locator("#md-preview");
   await expect(preview.locator("pre[data-mermaid]")).toHaveAttribute("title", /保留源码/);
   await expect(preview.locator("code[data-math]")).toHaveAttribute("title", /保留源码/, { timeout: 12000 });
@@ -167,13 +157,13 @@ test("unsupported diagrams, invalid math and unavailable TikZ keep source and re
   await expect(page.locator("iframe")).toHaveCount(0);
 });
 
-test("public copy omits speaker notes from titles, body and metadata and typesets local commands", async ({ page }, info) => {
+test("public copy omits speaker notes from titles, body and metadata and typesets local commands", async ({ page, baseURL }, info) => {
   const source = [
     "\\begin{frame}{公开<!-- PRIVATE -->标题}", "% PRIVATE", "公开结果",
     "\\note[item]{PRIVATE", "---", "# PRIVATE", "}",
     "$$\\newcommand{\\foo}{x}\\foo$$", "\\end{frame}",
   ].join("\n");
-  await openManuscript(page, "review.tex", source);
+  await openManuscript(page, baseURL, "review.tex", source);
   await expect(page.locator("#page-count")).toHaveText("1 / 1");
   await expect(page.locator("#md-preview h1")).toHaveText("公开标题");
   await expect(page.locator("#md-preview")).not.toContainText("PRIVATE");
@@ -186,9 +176,9 @@ test("public copy omits speaker notes from titles, body and metadata and typeset
   await expect(page.locator(".cm-content")).toContainText("PRIVATE");
 });
 
-test("unrecoverable overflow blocks download and links back to the row containing the extra field", async ({ page }) => {
+test("unrecoverable overflow blocks download and links back to the row containing the extra field", async ({ page, baseURL }) => {
   const source = "# 首页\n---\n# 实验记录\n\nA | B\n---|---\n12 | 34 | 99999";
-  await openManuscript(page, "table.md", source);
+  await openManuscript(page, baseURL, "table.md", source);
   const downloads = [];
   page.on("download", file => downloads.push(file));
   await page.click("#file-button");
@@ -203,8 +193,8 @@ test("unrecoverable overflow blocks download and links back to the row containin
   expect(downloads).toEqual([]);
 });
 
-test("returning from the final render review never starts a download", async ({ page }) => {
-  await openManuscript(page, "image.md", "# 结果\n\n![实验数据](./figures/result.png)");
+test("returning from the final render review never starts a download", async ({ page, baseURL }) => {
+  await openManuscript(page, baseURL, "image.md", "# 结果\n\n![实验数据](./figures/result.png)");
   const downloads = [];
   page.on("download", file => downloads.push(file));
   await page.click("#file-button");

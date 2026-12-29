@@ -1,5 +1,5 @@
-import { toPng, type Media } from "../core/media";
-import { insertSlideAtPosition } from "../core/slide-layouts";
+import { toPng, type Media } from "../core/media/media";
+import { insertSlideAtPosition } from "./slide-layouts";
 import type { Box, Drawing, ShapeSnapshot, SlideHost, Span } from "./contract";
 
 type Item = Drawing & { name: string };

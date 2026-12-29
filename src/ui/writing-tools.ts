@@ -2,7 +2,7 @@ import { autocompletion, ifNotIn, snippetCompletion, type Completion, type Compl
 import { search, searchKeymap } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
-import { searchProtection } from "./search-protection";
+import { searchProtection } from "./editor/search-protection";
 
 // Placeholders are native CodeMirror snippet fields. Tab advances inside a
 // snippet but retains its normal focus behavior everywhere else.

@@ -1,19 +1,8 @@
-const { test, expect } = require("@playwright/test");
-const esbuild = require("esbuild");
-
-let server, origin;
-test.beforeAll(async () => {
-  server = await esbuild.context({});
-  const { port } = await server.serve({
-    host: "127.0.0.1", port: 0, servedir: process.env.SLIDES_TEST_DIST || "dist",
-  });
-  origin = "http://127.0.0.1:" + port;
-});
-test.afterAll(async () => { await server?.dispose(); });
+const { test, expect } = require("./fixtures/taskpane");
 
 test.beforeEach(async ({ page, context }) => {
   await context.route("https://**", route => route.abort());
-  await page.goto(origin + "/taskpane.html");
+  await page.goto("/taskpane.html");
   await page.locator(".cm-content").focus();
 });
 

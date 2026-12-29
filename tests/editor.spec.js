@@ -1,18 +1,9 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect } = require("./fixtures/taskpane");
 const { pathToFileURL } = require("node:url");
-const esbuild = require("esbuild");
-
-let service, origin;
-test.beforeAll(async () => {
-  service = await esbuild.context({});
-  const server = await service.serve({ host: "127.0.0.1", port: 0, servedir: "dist" });
-  origin = "http://127.0.0.1:" + server.port;
-});
-test.afterAll(async () => { await service?.dispose(); });
 
 test.beforeEach(async ({ page, context }) => {
   await context.route("https://appsforoffice.microsoft.com/**", route => route.abort());
-  await page.goto(origin + "/taskpane.html");
+  await page.goto("/taskpane.html");
   await expect(page.locator(".cm-content")).toBeVisible();
 });
 

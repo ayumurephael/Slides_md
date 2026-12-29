@@ -1,6 +1,6 @@
-import { activeSection, frontMatter, parseSlideSections } from "../core/sections";
-import { editPageOrder, type PageEdit } from "../core/page-order";
-import { parseMarkdown } from "../core/markdown-parser";
+import { activeSection, frontMatter, parseSlideSections } from "../core/document/sections";
+import { editPageOrder, type PageEdit } from "../core/document/page-order";
+import { parseMarkdown } from "../core/document/markdown-parser";
 import "./outline.css";
 
 type Manuscript = { source: string; offset: number; single: boolean };
